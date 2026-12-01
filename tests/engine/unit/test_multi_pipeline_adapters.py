@@ -185,9 +185,10 @@ class WorkflowAdapterTests(unittest.TestCase):
         schema.write_text('{"type":"object"}')
         for registration in registry.pipelines:
             path = registration.path
-            path.write_text(path.read_text().replace('validator = "markdown"', 'validator = "json"\n'
-                                                     'validator_path = "../templates/schema.json"')
-                            .replace('required_headings = ["Result"]', 'required_headings = []'))
+            path.write_text(path.read_text().replace(
+                'validator = "markdown"\nrequired_headings = ["Result"]',
+                'validator = {type = "json", path = "../templates/schema.json"}',
+            ))
         # Registry parsing belongs to the caller. Guard its location again, but
         # use the same snapshot even if its on-disk contents subsequently change.
         registry.path.write_text("[broken")
@@ -325,9 +326,10 @@ class WorkflowAdapterTests(unittest.TestCase):
         foreign.write_text("invalid TOML, schema, and skill frontmatter")
         validator = self.root / "workflow/schema.json"
         validator.write_text("{}")
-        self.graph.write_text(self.graph.read_text().replace('validator = "markdown"',
-                             'validator = "json"\nvalidator_path = "../schema.json"')
-                             .replace('required_headings = ["Result"]', 'required_headings = []'))
+        self.graph.write_text(self.graph.read_text().replace(
+            'validator = "markdown"\nrequired_headings = ["Result"]',
+            'validator = {type = "json", path = "../schema.json"}',
+        ))
         for path in (registry.path, self.graph, self.skill, self.root / "workflow/instructions.md",
                      self.root / "workflow/templates/shared.md", validator):
             content = path.read_bytes()

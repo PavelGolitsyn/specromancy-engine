@@ -132,7 +132,7 @@ def check_workflow_paths(pipeline: PipelineConfig) -> None:
         resources = (
             ("skill_source", phase.skill_source, phase.skill_path),
             ("output_template", phase.output_template, phase.output_template_path),
-            ("validator_path", phase.validator.declared_path, phase.validator.resolved_path),
+            ("validator.path", phase.validator.declared_path, phase.validator.resolved_path),
         )
         for field, declared, original in resources:
             if declared is None:

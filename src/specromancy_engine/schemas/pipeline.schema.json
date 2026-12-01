@@ -126,7 +126,6 @@
           "allOf": [{"$ref": "#/$defs/stringList"}, {"minItems": 1}]
         },
         "validator": {"$ref": "#/$defs/validator"},
-        "validator_path": {"type": "string", "minLength": 1},
         "required_headings": {"$ref": "#/$defs/stringList"},
         "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
         "commands": {

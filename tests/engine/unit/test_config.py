@@ -163,9 +163,9 @@ class WorkflowSourceTests(unittest.TestCase):
         outside_alias = outside.with_name("alias")
         outside_alias.symlink_to(self.skill)
         for ref in ("../../.opencode/generated", "../../.opencode/alias", "../link"):
-            for field in ("output_template", "validator_path"):
+            for field in ("output_template", "validator.path"):
                 with self.subTest(ref=ref, field=field):
-                    if field == "validator_path":
+                    if field == "validator.path":
                         graph = self.graph_text.replace('validator = "markdown"',
                                                         f'validator = {{type = "json", path = "{ref}"}}')
                         graph = graph.replace('required_headings = ["Result"]', '')
@@ -634,7 +634,7 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(PipelineConfigError) as raised:
             load_pipeline(path)
         self.assertEqual(raised.exception.diagnostic_code, "unsupported-json-schema")
-        self.assertEqual(raised.exception.details["field"], "validator_path")
+        self.assertEqual(raised.exception.details["field"], "validator.path")
         self.assertEqual(raised.exception.details["value"], "../shared.schema.json")
         with tempfile.TemporaryDirectory() as outside:
             external = Path(outside) / "schema.json"

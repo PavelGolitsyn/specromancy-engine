@@ -32,7 +32,6 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
         "allowlist",
         "completion_criteria",
         "validator",
-        "validator_path",
         "required_headings",
         "heading_occurrence",
         "commands",
@@ -183,7 +182,7 @@ def parse_validator(
     heading_occurrence_raw: Any = phase_raw.get(
         "heading_occurrence", "exactly-once"
     )
-    declared_path_raw: Any = phase_raw.get("validator_path")
+    declared_path_raw = None
     if isinstance(raw, str):
         validator_type = context.require_string(raw, "validator", phase=phase_id)
     elif isinstance(raw, Mapping):
@@ -222,17 +221,7 @@ def parse_validator(
                     remediation="declare it either beside or inside validator",
                 )
             heading_occurrence_raw = raw["heading_occurrence"]
-        if "path" in raw:
-            if declared_path_raw is not None:
-                context.fail(
-                    "conflicting-fields",
-                    "validator path is declared twice",
-                    phase=phase_id,
-                    field="validator_path",
-                    value=declared_path_raw,
-                    remediation="declare the path either beside or inside validator",
-                )
-            declared_path_raw = raw["path"]
+        declared_path_raw = raw.get("path")
     else:
         context.fail(
             "invalid-field-type",
@@ -291,17 +280,17 @@ def parse_validator(
     json_schema: Mapping[str, Any] | None = None
     if declared_path_raw is not None:
         declared_path = context.require_string(
-            declared_path_raw, "validator_path", phase=phase_id
+            declared_path_raw, "validator.path", phase=phase_id
         )
         resolved_path = context.workflow_path(
-            declared_path, "validator_path", phase=phase_id, base=context.path.parent, allow_parent=True,
+            declared_path, "validator.path", phase=phase_id, base=context.path.parent, allow_parent=True,
         )
         if validator_type != "json":
             context.fail(
                 "invalid-validator-rule",
                 "a validator schema path is supported only by the JSON validator",
                 phase=phase_id,
-                field="validator_path",
+                field="validator.path",
                 value=declared_path,
                 remediation="remove the path or use validator = 'json'",
             )
@@ -312,7 +301,7 @@ def parse_validator(
                 "unsupported-json-schema",
                 f"invalid JSON validator schema at {exc.location}: {exc}",
                 phase=phase_id,
-                field="validator_path",
+                field="validator.path",
                 value=declared_path,
                 remediation="use only type, required, properties, items, enum, pattern, and additionalProperties",
             )
