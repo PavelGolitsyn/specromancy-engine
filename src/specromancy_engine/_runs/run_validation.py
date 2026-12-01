@@ -1,9 +1,4 @@
-"""Pure checks for persisted dictionaries, preserving version-one acceptance.
-
-Annotations are not validators. These checks intentionally retain the legacy
-weak nested-field checks; see docs/implementation-history/refactoring/03-persisted-records.md. Event
-sequence/revision continuity and manifest hashes remain store responsibilities.
-"""
+"""Validate persisted run manifests and audit events."""
 
 from __future__ import annotations
 

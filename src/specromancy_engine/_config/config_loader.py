@@ -133,14 +133,8 @@ class _Loader(FieldContext):
 def load_pipeline(
     path: str | Path,
     repository_root: str | Path | None = None,
-    *,
-    root: str | Path | None = None,
 ) -> PipelineConfig:
-    """Load and fully validate a pipeline TOML file.
-
-    ``root`` is accepted as a concise alias for ``repository_root``. Supplying
-    both is rejected to keep path authority unambiguous.
-    """
+    """Load and fully validate a pipeline TOML file."""
 
     source = Path(path).expanduser()
     try:
@@ -164,10 +158,7 @@ def load_pipeline(
             value=str(source),
             remediation="provide the path to a regular TOML file",
         )
-    if repository_root is not None and root is not None:
-        raise TypeError("pass repository_root or root, not both")
-    requested_root = repository_root if repository_root is not None else root
-    if requested_root is None:
+    if repository_root is None:
         discovered = _discover_root(source)
         if discovered is None:
             raise PipelineConfigError(
@@ -179,7 +170,7 @@ def load_pipeline(
             )
         resolved_root = discovered
     else:
-        resolved_root = Path(requested_root).expanduser().resolve()
+        resolved_root = Path(repository_root).expanduser().resolve()
     if not resolved_root.is_dir():
         raise PipelineConfigError(
             "invalid-repository-root",

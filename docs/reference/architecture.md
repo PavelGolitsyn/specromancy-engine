@@ -89,7 +89,7 @@ it never imports or receives an `Engine`. The validation callback retains
 expected rejection. Successful evidence is committed with the request or
 transition. Both callbacks resolve their engine seams at the original call sites,
 so later instance hooks and `engine.utc_now` patches remain effective. Store time
-is independent. Existing Engine approval methods remain compatibility delegates.
+is independent.
 Approval decisions return detached state plus an optional event and explicit
 request/grant/completion disposition. `RunStore.decide_approval` loads, resolves
 the full observed binding, and commits under one lock through the existing
@@ -115,9 +115,7 @@ response. A request after a saved grant retains its existing two validation pass
 `cli_commands` supplies explicit descriptions shared by parser construction and
 adapter metadata. `pipeline_selection` implements registered initialization and
 persisted-run selection; `cli` retains parsing, dispatch, stream routing, and
-formatting. Existing public facades, exception identities, and compatibility
-aliases remain available. The extracted modules are internal implementation
-details, not new public APIs.
+formatting.
 
 ## Configuration dependencies
 
@@ -152,9 +150,8 @@ phase parsing; neither parsing module imports the loader, facade, CLI, engine,
 or run storage. Graph analysis remains in `graph`, with diagnostic callbacks
 supplied by the loader. Models, diagnostics, canonical serialization,
 and schema validation do not import the loader or public facade. Artifact
-validation owns artifact reads, Markdown/file checks, and `ValidationFailure`;
-it delegates JSON schema algorithms to `schema_validation` and re-exports the
-existing schema helpers and `SchemaDefinitionError`.
+validation owns artifact reads, Markdown/file checks, and `ValidationFailure`.
+It delegates JSON schema checks to `schema_validation`.
 
 `config_serialization` preserves the canonical pipeline document and its exact
 JSON encoding, including ASCII escaping, transition sorting, and omission of
@@ -209,8 +206,8 @@ run and command contract portable and testable.
 
 ## Persistence and provenance
 
-`run_store` remains the compatibility entry point for `RunStore`, identity
-helpers, constants, exceptions, and aliases. Internally, `run_records` defines
+`run_store` exposes `RunStore`, identity helpers, constants, and exceptions.
+`run_records` defines
 dictionary annotations and pure selectors, `run_identity` owns injected
 clock/random helpers, `run_errors` defines shared exceptions, and
 `run_validation` checks persisted fields without filesystem mutation or

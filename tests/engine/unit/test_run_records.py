@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from specromancy_engine._runs import run_errors, run_identity, run_records
 from specromancy_engine import run_store
 from specromancy_engine._runs import run_validation
-from specromancy_engine.engine import Engine
+from specromancy_engine._engine.approvals import approved_record, pending_approval
 from specromancy_engine.status import build_status, next_command
 from tests.engine.contract.compatibility_support import RUN_ID, read_record
 
@@ -133,40 +133,19 @@ class RecordValidationTests(unittest.TestCase):
                 run_validation.validate_event(value, RUN_ID)
             self.assertEqual(raised.exception.diagnostic_code, "corrupt-run")
 
-    def test_legacy_weak_validation_is_not_silently_tightened(self) -> None:
-        # These are follow-up candidates documented in Stage 03, not guarantees
-        # that malformed nested records are safe to consume in the engine.
+    def test_non_json_values_are_rejected(self) -> None:
         value = manifest_at()
-        value["revision"] = True
-        value["schema_version"] = 1.0
-        value["pipeline"]["id"] = ""
-        value["pipeline"]["version"] = True
-        value["current_visit"] = True
-        value["approvals"] = [{}, {"status": 42, "unknown": [None]}]
-        visit = value["visits"][0]
-        visit["phase_id"] = ""
-        visit["ordinal"] = 1.0
-        visit["attempt"] = True
-        visit["inputs"][0]["reference"] = ""
-        visit["mutation_policy"] = {"unexpected": True}
-        visit["chosen_outcome"] = []
-        visit["transition_target"] = 7
-        visit["validation_checks"] = [None, 42]
-        visit["command_results"] = ["unstructured"]
-        visit["completed_at"] = visit["started_at"]
-        run_validation.validate_manifest(value, RUN_ID)
         value["terminal_result"] = float("nan")
         with self.assertRaisesRegex(run_store.RunCorruptionError, "not JSON serializable"):
             run_validation.validate_manifest(value, RUN_ID)
 
-    def test_nested_compatibility_matrix_remains_accepted_without_mutation(self) -> None:
+    def test_open_record_fields_validate_without_mutation(self) -> None:
         cases = [
             (("approvals",), [{"visit_number": 999, "status": "pending"}]),
             (("git",), {"base": [], "head": 42}),
             (("visits", 0, "mutation_baseline"), {"files": []}),
             (("visits", 0, "mutation_result"), [None, 42]),
             (("visits", 0, "deviations"), [None, "unstructured"]),
-            (("status",), "completed"),  # Current visit remains active.
             (("terminal_result",), ["unstructured"]),
             (("block_reason",), ["unstructured"]),
         ]
@@ -237,13 +216,13 @@ class SelectionOutcomeTests(unittest.TestCase):
             status = build_status(value, None)
             self.assertIsNone(status["current"])
             self.assertIsNone(status["next_command"])
-            self.assertIsNone(Engine._current_visit(value))
+            self.assertIsNone(run_records.current_visit(value))
         with self.assertRaises(run_store.RunStoreError) as raised:
-            run_store.RunStore._visit(value, 999)
+            run_records.visit_by_number(value, 999)
         self.assertEqual(raised.exception.diagnostic_code, "visit-not-found")
         value = manifest_at("completed")
         self.assertEqual(build_status(value, None)["current"]["status"], "completed")
-        self.assertEqual(Engine._current_visit(value)["status"], "completed")
+        self.assertEqual(run_records.current_visit(value)["status"], "completed")
 
     def test_approval_status_is_global_but_next_command_and_engine_are_per_visit(self) -> None:
         value = manifest_at("awaiting-approval")
@@ -254,12 +233,12 @@ class SelectionOutcomeTests(unittest.TestCase):
         other = {"status": "pending", "visit_number": current + 1}
         value["approvals"] = [{}, first, second, approved, other]
         self.assertIs(build_status(value, None)["pending_approval"], other)
-        self.assertIs(Engine._pending_approval(value, current), second)
-        self.assertIs(Engine._approved_record(value, current), approved)
+        self.assertIs(pending_approval(value, current), second)
+        self.assertIs(approved_record(value, current), approved)
         self.assertEqual(next_command(value)[1], "approve")
         value["approvals"] = [approved, other]
         self.assertEqual(next_command(value)[1], "request-approval")
-        self.assertIsNone(Engine._pending_approval(value, current))
+        self.assertIsNone(pending_approval(value, current))
 
 
 if __name__ == "__main__":

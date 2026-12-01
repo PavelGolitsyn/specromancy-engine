@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from specromancy_engine.cli import main
-from specromancy_engine.config import PipelineConfigError, canonicalize_pipeline, load_pipeline
+from specromancy_engine.config import PipelineConfigError, load_pipeline
 from specromancy_engine.engine import Engine
 from specromancy_engine.run_store import RunStore
 
@@ -95,7 +95,7 @@ def capture_canonical() -> dict:
         fixture = CompatibilityFixture(pause=pause)
         try:
             records[name] = {
-                "canonical": canonicalize_pipeline(fixture.pipeline),
+                "canonical": fixture.pipeline.canonical_json,
                 "sha256": fixture.pipeline.config_hash,
             }
         finally:

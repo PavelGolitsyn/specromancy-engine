@@ -6,10 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import specromancy_engine
-from specromancy_engine import artifacts, config, git, hashing, run_store
+from specromancy_engine import config, engine, hashing
 from specromancy_engine._config import config_errors, config_fields, config_loader, config_models
 from specromancy_engine._config import config_phase_parser
-from specromancy_engine import schema_validation, validation, engine
 from specromancy_engine._engine import engine_errors
 from specromancy_engine.engine import Engine
 from tests.engine.contract.compatibility_support import (
@@ -20,7 +19,7 @@ from tests.engine.unit.test_adapters import AdapterFixture
 
 
 class CompatibilityContractTests(unittest.TestCase):
-    def test_configuration_and_schema_reexports_share_the_defining_objects(self) -> None:
+    def test_configuration_reexports_share_the_defining_objects(self) -> None:
         for name in (
             "PhaseConfig", "PipelineConfig", "TransitionConfig",
             "ValidationCommand", "ValidatorConfig",
@@ -36,13 +35,8 @@ class CompatibilityContractTests(unittest.TestCase):
             for name in names:
                 with self.subTest(name=name):
                     self.assertIs(getattr(config, name), getattr(module, name))
-        for name in (
-            "SchemaDefinitionError", "load_json_schema", "validate_schema_definition",
-        ):
-            with self.subTest(name=name):
-                self.assertIs(getattr(validation, name), getattr(schema_validation, name))
 
-    def test_public_imports_and_compatibility_aliases_remain_available(self) -> None:
+    def test_public_imports(self) -> None:
         self.assertIs(engine.EngineError, engine_errors.EngineError)
         self.assertIs(specromancy_engine.EngineError, engine_errors.EngineError)
         exports = {
@@ -54,27 +48,6 @@ class CompatibilityContractTests(unittest.TestCase):
         self.assertLessEqual(exports, set(specromancy_engine.__all__))
         for name in exports:
             self.assertTrue(callable(getattr(specromancy_engine, name)), name)
-        for module, aliases in (
-            (hashing, {"hash_bytes": "sha256_bytes", "hash_text": "sha256_text",
-                       "hash_json": "sha256_json", "hash_file": "sha256_file"}),
-            (artifacts, {"resolve_artifact_reference": "resolve_input_reference",
-                         "verify_artifacts": "verify_manifest_artifacts"}),
-            (run_store, {"new_run_id": "generate_run_id", "CorruptRunError": "RunCorruptionError"}),
-            (run_store.RunStore, {"create_run": "create", "load_run": "load",
-                                  "create_visit": "start_visit", "update": "mutate"}),
-            (git, {"snapshot_repository": "capture_repository_snapshot"}),
-        ):
-            for alias, target in aliases.items():
-                with self.subTest(alias=alias):
-                    self.assertIs(getattr(module, alias), getattr(module, target))
-        fixture = CompatibilityFixture()
-        try:
-            self.assertEqual(config.load_config(fixture.path, fixture.root), fixture.pipeline)
-            self.assertEqual(config.hash_pipeline(fixture.pipeline), fixture.pipeline.hash)
-            phase = fixture.pipeline.phase("compose")
-            self.assertEqual(phase.validation_commands, phase.commands)
-        finally:
-            fixture.close()
 
     def test_canonical_pipeline_bytes_and_hashes_match_baseline(self) -> None:
         expected = read_record("canonical.json")

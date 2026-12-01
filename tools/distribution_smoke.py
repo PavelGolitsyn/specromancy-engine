@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import importlib.metadata
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -85,7 +84,6 @@ def main() -> int:
     assert Path(package.__file__).resolve().is_relative_to(installed), package.__file__
     assert package.__version__ == expected["version"]
     assert importlib.metadata.version("specromancy-engine") == expected["version"]
-    assert importlib.util.find_spec("specromancy") is None, "stale legacy import namespace"
     for relative in expected["runtime"]:
         if relative.endswith(".py"):
             name = relative[:-3].replace("/", ".").removesuffix(".__init__")

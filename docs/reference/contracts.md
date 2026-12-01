@@ -9,7 +9,6 @@ and fixtures when changing a stored representation incompatibly.
 Public imports use the `specromancy_engine` package-level exports and the
 `specromancy_engine.config`, `specromancy_engine.engine`, `specromancy_engine.run_store`,
 `specromancy_engine.registry`, `specromancy_engine.adapters`, and `specromancy_engine.cli` facades.
-Facade re-exports and compatibility aliases refer to the defining objects.
 For example, use `from specromancy_engine import Engine`.
 The source tree lives under `src/specromancy_engine/`; its four JSON schemas are
 packaged under `specromancy_engine/schemas/` in the installed distribution.
@@ -337,9 +336,7 @@ Run IDs use a UTC timestamp and eight lowercase hexadecimal characters, for
 example `20260922T142501Z-a1b2c3d4`. Only IDs matching that form may be used to
 address `.specromancy/runs/`.
 
-The `specromancy_engine.run_store` imports and compatibility aliases remain available,
-including the same exception classes re-exported from `run_errors`. Run and
-event schema versions remain 1. `RunStore` returns ordinary, defensively copied
+Run and event records use schema version 1. `RunStore` returns defensively copied
 dictionaries; record annotations neither construct defaults nor validate
 external data. Generation accepts injected clocks and zero-argument or sized
 random sources, and timestamp formatting remains UTC with microseconds and `Z`.
@@ -360,10 +357,7 @@ details `{"error_code": "corrupt-run", "run_id": "<run-id>"}`. The messages are
 `manifest status is invalid` and `visit identity or status is invalid`,
 respectively, subject to earlier validation failures. Manifest validation occurs
 before event reconciliation: malformed statuses leave `run.json` and
-`events.jsonl` unchanged even when the log is one revision behind. Version-1
-acceptance of numeric quirks, open approval dictionaries, and weak nested metadata
-is unchanged; the [compatibility decision matrix](../implementation-history/refactoring/14-persisted-data-diagnostics.md#nested-validation-decision-matrix)
-records the separately deferred hardening work.
+`events.jsonl` unchanged even when the log is one revision behind.
 
 ### Durable operations and visit preparation
 

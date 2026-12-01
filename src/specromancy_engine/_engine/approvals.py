@@ -21,7 +21,7 @@ def build_approval_record(
     visit_number: int,
     reason: str,
     details: str | None,
-    kind: str = "transition",
+    kind: str,
     artifact_sha256: str | None = None,
     pipeline_sha256: str,
     outcome: str | None = None,

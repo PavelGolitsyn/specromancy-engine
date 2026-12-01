@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from ._config.config_errors import PipelineConfigError
 from ._config.config_fields import IDENTIFIER_PATTERN
 from ._config.config_loader import SUPPORTED_SCHEMA_VERSION, load_pipeline
@@ -16,23 +14,6 @@ from ._config.config_models import (
     ValidatorConfig,
 )
 from .contracts import RESERVED_COMMANDS
-
-
-def load_config(
-    path: str | Path,
-    repository_root: str | Path | None = None,
-) -> PipelineConfig:
-    """Backward-compatible descriptive alias for :func:`load_pipeline`."""
-
-    return load_pipeline(path, repository_root)
-
-
-def canonicalize_pipeline(pipeline: PipelineConfig) -> str:
-    return pipeline.canonical_json
-
-
-def hash_pipeline(pipeline: PipelineConfig) -> str:
-    return pipeline.config_hash
 
 
 def require_pipeline_hash(pipeline: PipelineConfig, expected_hash: str) -> None:

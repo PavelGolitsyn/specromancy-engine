@@ -134,8 +134,8 @@ wheel there without a source-checkout import fallback or network installation.
 Each wheel gets its own fresh venv and exact-path `pip install --no-index
 --no-deps`. The runner uses `python -I -B`, clears inherited Python/Git/Pip
 configuration, disables user sites, and runs outside the producer checkout. It
-checks every imported module's installed origin, version agreement, missing
-legacy namespace, schemas, installed template hashes, and both CLI entry points before exposing only the
+checks every imported module's installed origin, version agreement,
+schemas, installed template hashes, and both CLI entry points before exposing only the
 copied test bundle to imports. The rebuilt wheel uses the **sdist's** example and
 installation guide in its consumer tests.
 

@@ -6,12 +6,11 @@ import unittest
 from pathlib import Path
 
 from specromancy_engine.config import ValidatorConfig
+from specromancy_engine.schema_validation import SchemaDefinitionError, validate_schema_definition
 from specromancy_engine.validation import (
-    SchemaDefinitionError,
     ValidationFailure,
     markdown_heading_counts,
     validate_artifact,
-    validate_schema_definition,
 )
 
 

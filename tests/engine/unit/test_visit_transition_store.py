@@ -559,12 +559,12 @@ class OverlappingAttemptTests(unittest.TestCase):
     def test_all_approval_commits_recover_once_without_replayed_event(self):
         self.engine.validate(self.run_id, "survey")
         self.engine.start_phase(self.run_id, "publish")
-        self.fixture.output(self.run_id)
         manifest = self.store.load(self.run_id)
+        output_hash = self.store.write_visit_output(self.run_id, manifest["current_visit"], "result\n")
         observed = approvals.build_approval_record(
             run_id=self.run_id, phase_id="publish", visit_number=2,
-            reason="external-effect", details=None, outcome="done",
-            artifact_sha256=self.engine._artifact_hash(manifest, manifest["visits"][-1]),
+            kind="transition", reason="external-effect", details=None, outcome="done",
+            artifact_sha256=output_hash,
             pipeline_sha256=self.fixture.pipeline.config_hash,
             requested_at=manifest["updated_at"],
         )

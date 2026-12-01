@@ -102,6 +102,3 @@ def _read_owner(path: Path) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     return value
-
-
-FileLock = RunLock
