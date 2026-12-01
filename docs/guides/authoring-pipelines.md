@@ -131,7 +131,7 @@ the documented project-owned schema subset. Templates should contain every
 required heading exactly once and meaningful placeholder content that a valid
 artifact must replace.
 
-JSON validator `path` (or `schema`) resolves relative to the pipeline file and
+JSON validator `path` resolves relative to the pipeline file and
 follows the same containment rule as the template. The
 `load_json_schema(path)` API still reads these project-owned files and rejects
 unsupported keywords. The four published engine schemas are a separate package

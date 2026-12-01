@@ -30,14 +30,12 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
         "output_template",
         "mutation",
         "allowlist",
-        "mutation_allowlist",
         "completion_criteria",
         "validator",
         "validator_path",
         "required_headings",
         "heading_occurrence",
         "commands",
-        "validation_commands",
         "transition_approval_conditions",
         "action_approval_conditions",
         "stop_conditions",
@@ -86,18 +84,8 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
             value=mutation,
             remediation=f"choose one of {', '.join(sorted(MUTATION_POLICIES))}",
         )
-    if "allowlist" in raw and "mutation_allowlist" in raw:
-        context.fail(
-            "conflicting-fields",
-            "allowlist and mutation_allowlist cannot both be declared",
-            phase=phase_id,
-            field="allowlist",
-            value=raw["allowlist"],
-            remediation="declare only allowlist",
-        )
-    allowlist_value = raw.get("allowlist", raw.get("mutation_allowlist", []))
     allowlist = context.string_list(
-        allowlist_value, "allowlist", phase=phase_id, allow_empty=mutation != "allowlist"
+        raw.get("allowlist", []), "allowlist", phase=phase_id, allow_empty=mutation != "allowlist"
     )
     for pattern in allowlist:
         if not _safe_declared_path(pattern, allow_glob=True):
@@ -206,7 +194,6 @@ def parse_validator(
                 "required_headings",
                 "heading_occurrence",
                 "path",
-                "schema",
             },
             phase=phase_id,
         )
@@ -235,17 +222,7 @@ def parse_validator(
                     remediation="declare it either beside or inside validator",
                 )
             heading_occurrence_raw = raw["heading_occurrence"]
-        if "path" in raw and "schema" in raw:
-            context.fail(
-                "conflicting-fields",
-                "validator path and schema cannot both be declared",
-                phase=phase_id,
-                field="validator.path",
-                value=raw["path"],
-                remediation="declare one validator file path",
-            )
-        nested_path = raw.get("path", raw.get("schema"))
-        if nested_path is not None:
+        if "path" in raw:
             if declared_path_raw is not None:
                 context.fail(
                     "conflicting-fields",
@@ -255,7 +232,7 @@ def parse_validator(
                     value=declared_path_raw,
                     remediation="declare the path either beside or inside validator",
                 )
-            declared_path_raw = nested_path
+            declared_path_raw = raw["path"]
     else:
         context.fail(
             "invalid-field-type",
@@ -352,16 +329,7 @@ def parse_validator(
 def parse_commands(
     context: FieldContext, raw: Mapping[str, Any], phase_id: str
 ) -> tuple[ValidationCommand, ...]:
-    if "commands" in raw and "validation_commands" in raw:
-        context.fail(
-            "conflicting-fields",
-            "commands and validation_commands cannot both be declared",
-            phase=phase_id,
-            field="commands",
-            value=raw["commands"],
-            remediation="declare only commands",
-        )
-    values = raw.get("commands", raw.get("validation_commands", []))
+    values = raw.get("commands", [])
     if not isinstance(values, list):
         context.fail(
             "invalid-field-type",

@@ -167,7 +167,7 @@ class WorkflowSourceTests(unittest.TestCase):
                 with self.subTest(ref=ref, field=field):
                     if field == "validator_path":
                         graph = self.graph_text.replace('validator = "markdown"',
-                                                        f'validator = {{type = "json", schema = "{ref}"}}')
+                                                        f'validator = {{type = "json", path = "{ref}"}}')
                         graph = graph.replace('required_headings = ["Result"]', '')
                     else:
                         graph = self.graph_text.replace("../templates/shared.md", ref)
@@ -550,7 +550,7 @@ class ConfigTests(unittest.TestCase):
         schema.write_text('{"type":"string","minLength":1}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',
-            'validator = { type = "json", schema = "result.schema.json" }',
+            'validator = { type = "json", path = "result.schema.json" }',
         )
         self.assert_error(document(phase), "unsupported-json-schema")
 
@@ -621,7 +621,7 @@ class ConfigTests(unittest.TestCase):
         schema.write_text('{"type":"string"}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',
-            'validator = { type = "json", schema = "../shared.schema.json" }',
+            'validator = { type = "json", path = "../shared.schema.json" }',
         )
         path = self.fixture.write(document(phase))
         first = load_pipeline(path)

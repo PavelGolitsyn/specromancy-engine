@@ -31,7 +31,7 @@ use the references and guides above for current behavior.
 | `bin/` | Executable launcher |
 | `workflow/` | This repository's instructions, registered development graphs, phase procedures, and templates |
 | `AGENTS.md`, `.agents/skills/` | Manifest-owned repository instructions, phase wrappers and launch skills |
-| `adapters/` | Generation entry point and generated-file ownership manifest |
+| `adapters/manifest.json` | Generated-file ownership manifest |
 | `.claude/`, `.github/`, `.opencode/` | Harness discovery files owned by the adapter manifest |
 | `tests/engine/` | Engine unit/contract tests, evaluations, and test-owned fixtures |
 | `tests/shipped_configuration/` | Validation of the shipped workflow and generated adapters |

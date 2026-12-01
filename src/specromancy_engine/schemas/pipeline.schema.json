@@ -53,8 +53,7 @@
             "type": {"enum": ["markdown", "json", "file"]},
             "required_headings": {"$ref": "#/$defs/stringList"},
             "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
-            "path": {"type": "string", "minLength": 1},
-            "schema": {"type": "string", "minLength": 1}
+            "path": {"type": "string", "minLength": 1}
           }
         }
       ]
@@ -123,7 +122,6 @@
         "output_template": {"type": "string", "minLength": 1},
         "mutation": {"enum": ["read-only", "repository-write", "allowlist"]},
         "allowlist": {"$ref": "#/$defs/stringList"},
-        "mutation_allowlist": {"$ref": "#/$defs/stringList"},
         "completion_criteria": {
           "allOf": [{"$ref": "#/$defs/stringList"}, {"minItems": 1}]
         },
@@ -132,10 +130,6 @@
         "required_headings": {"$ref": "#/$defs/stringList"},
         "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
         "commands": {
-          "type": "array",
-          "items": {"$ref": "#/$defs/command"}
-        },
-        "validation_commands": {
           "type": "array",
           "items": {"$ref": "#/$defs/command"}
         },

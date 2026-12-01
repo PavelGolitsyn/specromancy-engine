@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 import sysconfig
@@ -10,7 +9,6 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKFLOW_FIXTURE = ROOT / "tests" / "engine" / "fixtures" / "example-pipeline"
 
 
 class LauncherContractTests(unittest.TestCase):
@@ -45,26 +43,6 @@ class LauncherContractTests(unittest.TestCase):
                     outputs.append(result.stdout)
             self.assertEqual(outputs[0], outputs[1])
             self.assertEqual(outputs[0], outputs[2])
-
-    def test_adapter_entry_point_imports_local_package(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = Path(temporary)
-            shutil.copytree(WORKFLOW_FIXTURE, fixture, dirs_exist_ok=True)
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-S",
-                    str(ROOT / "adapters" / "generate.py"),
-                    "--root",
-                    str(fixture),
-                ],
-                cwd=ROOT / "docs" / "reference",
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("generated", result.stdout)
 
 
 if __name__ == "__main__":

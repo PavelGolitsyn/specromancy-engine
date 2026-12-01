@@ -216,7 +216,7 @@ def capture_diagnostics() -> dict:
             ("field-location", 'mutation = "read-only"', 'mutation = "sometimes"'),
             ("transition-location", 'target = "seal"', 'target = "missing"'),
             ("schema-location", 'validator = "file"',
-             'validator = { type = "json", schema = "result.schema.json" }'),
+             'validator = { type = "json", path = "result.schema.json" }'),
         ):
             (fixture.path.parent / "result.schema.json").write_text(
                 '{"type":"object","properties":{"result":{"minLength":1}}}',
