@@ -2,18 +2,14 @@
 
 The lifecycle records use the current pipeline schema and a test-owned graph in
 `source/`. They cover configuration identity, CLI responses and recovery.
-The historical adapter captures originated on 2026-10-03 at runtime commit
-`7f8aafab4a4f7b6597fded823deb5cd49889450f`.
-The existing `tests.engine.unit.test_adapters.AdapterFixture` supplies adapter
-inputs; its generated outputs are captured separately.
 
 | Record | Contract |
 | --- | --- |
 | `canonical.json` | Exact canonical strings and SHA-256 for omitted pause, explicit false, and true; non-ASCII criteria and omitted optional defaults |
-| `responses-current.json` | Complete pending/active actions, approval, pause/resume, terminal and blocked envelopes; array order retained |
+| `responses.json` | Complete pending/active actions, approval, pause/resume, terminal and blocked envelopes; array order retained |
 | `diagnostics.json` | Exact configuration locations, remediation, error values, CLI exit codes and stdout/stderr routing; outcome-before-output and artifact-before-pipeline mismatch ordering |
 | `states.json` | State name → relative run filename → exact UTF-8 contents, including complete `run.json`, `events.jsonl`, request and output artifacts |
-| `adapters.json` | Generated relative path → exact UTF-8 content and SHA-256, including the adapter manifest |
+| `adapter-manifest.json` | Generator 4 manifest bytes, including every generated output hash, with the package version fixed at 0.1.4 |
 
 `states.json` includes pending, active, awaiting approval, approved before
 advancement, paused, completed, a recoverable manifest/event gap, and its
@@ -46,5 +42,3 @@ the capture scenarios for inspection. A deliberate contract change must review
 both the scenario and the expected record; do not refresh records merely to make
 an extraction pass. Adapter generation must also stay in `AdapterFixture`'s
 temporary repository.
-
-`responses.json` is a historical capture retained for the implementation history.

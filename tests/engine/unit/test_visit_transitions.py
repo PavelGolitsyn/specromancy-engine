@@ -52,7 +52,8 @@ def manifest(status="pending", *, run_status="active"):
 
 def pipeline(*, max_visits=None, max_traversals=None):
     phase = PhaseConfig(
-        id="compose", skill="compose", skill_path=Path("/unused/skill.md"),
+        id="compose", skill="compose", skill_source="workflow/skill.md",
+        skill_path=Path("/unused/workflow/skill.md"),
         inputs=("request",), output_name="output.md", output_template=None,
         output_template_path=None, mutation="read-only", allowlist=(),
         completion_criteria=("Write.",), validator=ValidatorConfig("file"),

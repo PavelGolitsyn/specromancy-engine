@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from specromancy_engine.config import load_pipeline
+from specromancy_engine.config import PipelineConfigError, load_pipeline
 from specromancy_engine.engine import Engine, EngineError
 from specromancy_engine.exit_codes import ExitCode
 from specromancy_engine.run_store import RunStore
@@ -157,7 +157,8 @@ class EngineOrchestrationContractTests(unittest.TestCase):
         # rejection, even when all three fail simultaneously.
         fixture.path.write_text(fixture.path.read_text().replace("Seal the result.", "Seal carefully."))
         pipeline = load_pipeline(fixture.path, fixture.root)
-        (fixture.root / visit["skill"]["path"]).unlink()
+        skill = fixture.root / visit["skill"]["path"]
+        skill.write_text(skill.read_text() + "\nUpdated procedure.\n")
         with self.assertRaises(EngineError) as raised:
             Engine(pipeline, fixture.new_store()).approve(RUN_ID, "compose")
         self.assertEqual(raised.exception.diagnostic_code, "stale-approval")
@@ -316,32 +317,34 @@ class EngineOrchestrationContractTests(unittest.TestCase):
 
     def test_provenance_observations_warn_on_status_and_reject_commands(self) -> None:
         states = read_record("states.json")
-        for drift in ("changed", "missing"):
-            with self.subTest(drift=drift):
-                fixture = CompatibilityFixture(pause=True)
-                self.addCleanup(fixture.close)
-                fixture.restore(states["awaiting-approval"])
-                before = fixture.store.load(RUN_ID)
-                skill = fixture.root / before["visits"][0]["skill"]["path"]
-                if drift == "changed":
-                    skill.write_text(skill.read_text() + "\nUpdated procedure.\n")
-                else:
-                    skill.unlink()
-                expected = "provenance-hash-mismatch" if drift == "changed" else "provenance-missing"
-                status = fixture.engine.status(RUN_ID)["status"]
-                self.assertEqual([w["code"] for w in status["warnings"]], [expected])
-                for operation in (lambda: fixture.engine.run(RUN_ID),
-                                  lambda: fixture.engine.approve(RUN_ID, "compose")):
-                    with self.assertRaises(EngineError) as raised:
-                        operation()
-                    self.assertEqual(raised.exception.diagnostic_code, expected)
-                self.assertEqual(fixture.store.load(RUN_ID), before)
-                request = fixture.store.run_directory(RUN_ID) / before["request"]["path"]
-                request.write_text("Changed immutable input.\n")
-                status = fixture.engine.status(RUN_ID)["status"]
-                self.assertEqual(len(status["warnings"]), 2)
-                self.assertEqual(status["warnings"][-1]["code"], expected)
-                self.assertEqual(fixture.store.load(RUN_ID, verify_artifacts=False), before)
+        fixture = CompatibilityFixture(pause=True)
+        self.addCleanup(fixture.close)
+        fixture.restore(states["awaiting-approval"])
+        before = fixture.store.load(RUN_ID)
+        skill = fixture.root / before["visits"][0]["skill"]["path"]
+        skill.write_text(skill.read_text() + "\nUpdated procedure.\n")
+        expected = "provenance-hash-mismatch"
+        status = fixture.engine.status(RUN_ID)["status"]
+        self.assertEqual([w["code"] for w in status["warnings"]], [expected])
+        for operation in (lambda: fixture.engine.run(RUN_ID),
+                          lambda: fixture.engine.approve(RUN_ID, "compose")):
+            with self.assertRaises(EngineError) as raised:
+                operation()
+            self.assertEqual(raised.exception.diagnostic_code, expected)
+        self.assertEqual(fixture.store.load(RUN_ID), before)
+        request = fixture.store.run_directory(RUN_ID) / before["request"]["path"]
+        request.write_text("Changed immutable input.\n")
+        status = fixture.engine.status(RUN_ID)["status"]
+        self.assertEqual(len(status["warnings"]), 2)
+        self.assertEqual(status["warnings"][-1]["code"], expected)
+        self.assertEqual(fixture.store.load(RUN_ID, verify_artifacts=False), before)
+
+        skill.unlink()
+        with self.assertRaises(PipelineConfigError) as raised:
+            fixture.engine.status(RUN_ID)
+        self.assertEqual(raised.exception.diagnostic_code, "missing-file")
+        self.assertEqual(raised.exception.details["field"], "skill_source")
+        self.assertEqual(fixture.store.load(RUN_ID, verify_artifacts=False), before)
 
     def test_template_drift_warns_and_rejects_activation_without_rewriting_state(self) -> None:
         fixture = SafetyFixture(phase("inspect"))

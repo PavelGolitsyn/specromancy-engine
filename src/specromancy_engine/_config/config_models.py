@@ -41,6 +41,7 @@ class TransitionConfig:
 class PhaseConfig:
     id: str
     skill: str
+    skill_source: str
     skill_path: Path
     inputs: tuple[str, ...]
     output_name: str
@@ -56,7 +57,6 @@ class PhaseConfig:
     stop_conditions: tuple[str, ...]
     transitions: tuple[TransitionConfig, ...]
     max_visits: int | None = None
-    skill_source: str | None = None
 
     @property
     def validation_commands(self) -> tuple[ValidationCommand, ...]:

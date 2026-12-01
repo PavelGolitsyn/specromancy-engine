@@ -55,15 +55,9 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
             remediation="choose a phase id that is not a CLI command",
         )
     skill = context.require_identifier(raw.get("skill"), "skill", phase=phase_id)
-    skill_source = None
-    if "skill_source" in raw:
-        declared = context.require_string(raw["skill_source"], "skill_source", phase=phase_id)
-        skill_path = context.workflow_path(declared, "skill_source", phase=phase_id)
-        skill_source = Path(declared).as_posix()
-    else:
-        skill_path = context.existing_path(
-            f".agents/skills/{skill}/SKILL.md", "skill", phase=phase_id, base=context.repository_root,
-        )
+    declared = context.require_string(raw.get("skill_source"), "skill_source", phase=phase_id)
+    skill_path = context.workflow_path(declared, "skill_source", phase=phase_id)
+    skill_source = Path(declared).as_posix()
     inputs = context.string_list(raw.get("inputs"), "inputs", phase=phase_id)
     _validate_inputs(inputs, phase_id, context.fail)
     output_name = context.require_string(
@@ -79,8 +73,8 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
         output_template = context.require_string(
             output_template_raw, "output_template", phase=phase_id
         )
-        output_template_path = context.phase_dependency(
-            output_template, "output_template", phase=phase_id, workflow_owned=skill_source is not None,
+        output_template_path = context.workflow_path(
+            output_template, "output_template", phase=phase_id, base=context.path.parent, allow_parent=True,
         )
     mutation = context.require_string(raw.get("mutation"), "mutation", phase=phase_id)
     if mutation not in MUTATION_POLICIES:
@@ -322,8 +316,8 @@ def parse_validator(
         declared_path = context.require_string(
             declared_path_raw, "validator_path", phase=phase_id
         )
-        resolved_path = context.phase_dependency(
-            declared_path, "validator_path", phase=phase_id, workflow_owned="skill_source" in phase_raw,
+        resolved_path = context.workflow_path(
+            declared_path, "validator_path", phase=phase_id, base=context.path.parent, allow_parent=True,
         )
         if validator_type != "json":
             context.fail(

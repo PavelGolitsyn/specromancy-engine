@@ -15,9 +15,9 @@ def observe_provenance(
     pipeline: PipelineConfig, manifest: RunRecord
 ) -> list[dict[str, Any]]:
     warnings: list[dict[str, Any]] = []
-    workflow_phases = {p.id: p for p in pipeline.phases if p.skill_source is not None}
+    phases = {p.id: p for p in pipeline.phases}
     for visit in manifest["visits"]:
-        phase = workflow_phases.get(visit["phase_id"])
+        phase = phases.get(visit["phase_id"])
         for kind in ("skill", "template"):
             record = visit[kind]
             if record is None:

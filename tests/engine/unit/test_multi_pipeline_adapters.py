@@ -372,7 +372,7 @@ class WorkflowAdapterTests(unittest.TestCase):
             generate_adapters(self.root, registry)
         self.assertEqual(caught.exception.diagnostic_code, "unsafe-path")
 
-    def test_identity_conflicts_and_legacy_migrations_precede_publication(self) -> None:
+    def test_skill_identity_errors_precede_publication(self) -> None:
         original = self.graph.read_text()
         alias = self.root / "workflow/alias.md"
         alias.symlink_to(self.skill)
@@ -390,10 +390,4 @@ class WorkflowAdapterTests(unittest.TestCase):
                 with self.assertRaises(PipelineConfigError) as caught:
                     self.generate()
                 self.assertEqual(caught.exception.diagnostic_code, diagnostic)
-        self.graph.write_text(original)
-        for path in self.graph.parent.glob("*.toml"):
-            path.write_text(path.read_text().replace(f'skill_source = "{source}"\n', ""))
-        with self.assertRaises(PipelineConfigError) as caught:
-            self.generate()
-        self.assertEqual(caught.exception.details["value"], {"alpha": ["compose"], "beta": ["inspect"]})
         self.assertFalse((self.root / MANIFEST_PATH).exists())

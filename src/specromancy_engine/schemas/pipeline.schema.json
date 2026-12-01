@@ -99,6 +99,7 @@
       "required": [
         "id",
         "skill",
+        "skill_source",
         "inputs",
         "output_name",
         "mutation",
