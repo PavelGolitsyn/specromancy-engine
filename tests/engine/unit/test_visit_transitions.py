@@ -22,7 +22,7 @@ def visit(status="pending", *, ordinal=1, phase="compose"):
         phase_id=phase, ordinal=ordinal, attempt=ordinal, status="pending",
         inputs=[{"reference": "request", "path": "artifacts/request.md", "sha256": HASH}],
         output_path=f"artifacts/{ordinal}.md", mutation_policy="read-only",
-        mutation_baseline=None, skill={"path": "skills/compose.md", "sha256": HASH},
+        mutation_baseline=None, skill={"path": "workflow/skill.md", "sha256": HASH},
         template=None, started_at=None,
     )
     value["status"] = status
@@ -39,7 +39,7 @@ def visit(status="pending", *, ordinal=1, phase="compose"):
 def manifest(status="pending", *, run_status="active"):
     value = {
         "schema_version": 1, "revision": 7, "run_id": "20260925T120000Z-01020304",
-        "pipeline": {"id": "fixture", "version": 1, "path": "pipeline.toml", "sha256": HASH},
+        "pipeline": {"id": "fixture", "version": 1, "path": "workflow/pipelines/fixture.toml", "sha256": HASH},
         "status": run_status, "current_visit": 1,
         "request": {"path": "artifacts/request.md", "sha256": HASH},
         "git": {"base": None, "head": None}, "created_at": STAMP, "updated_at": STAMP,
@@ -64,7 +64,7 @@ def pipeline(*, max_visits=None, max_traversals=None):
     return PipelineConfig(
         schema_version=2, id="fixture", version=1, start="compose",
         terminal_outcomes=("done",), artifact_pattern="artifacts/{visit}.md",
-        allow_non_git=True, phases=(phase,), path=Path("/unused/pipeline.toml"),
+        allow_non_git=True, phases=(phase,), path=Path("/unused/workflow/pipelines/fixture.toml"),
         repository_root=Path("/unused"), canonical_json="{}", config_hash=HASH,
     )
 

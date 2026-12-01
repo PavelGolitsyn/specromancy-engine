@@ -1,26 +1,13 @@
-"""Public compatibility facade for declarative pipeline configuration.
-
-Parsing, immutable records, diagnostics, and canonical encoding live in separate
-internal modules. Existing imports here continue to reference those same objects.
-"""
+"""Public facade for declarative pipeline configuration."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from ._config.config_errors import PipelineConfigError, _MISSING, _json_value
-from ._config.config_loader import (
-    IDENTIFIER_PATTERN,
-    MUTATION_POLICIES,
-    SUPPORTED_SCHEMA_VERSION,
-    VALIDATOR_TYPES,
-    _Loader,
-    _discover_root,
-    _safe_declared_path,
-    _validate_inputs,
-    _validate_output_pattern,
-    load_pipeline,
-)
+from ._config.config_errors import PipelineConfigError
+from ._config.config_fields import IDENTIFIER_PATTERN
+from ._config.config_loader import SUPPORTED_SCHEMA_VERSION, load_pipeline
+from ._config.config_phase_parser import MUTATION_POLICIES, VALIDATOR_TYPES
 from ._config.config_models import (
     PhaseConfig,
     PipelineConfig,
@@ -28,7 +15,6 @@ from ._config.config_models import (
     ValidationCommand,
     ValidatorConfig,
 )
-from ._config.config_serialization import _canonical_document
 from .contracts import RESERVED_COMMANDS
 
 

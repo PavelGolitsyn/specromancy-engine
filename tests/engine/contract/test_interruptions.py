@@ -24,7 +24,8 @@ class InterruptionFixture:
         skill = self.root / "workflow" / "skills" / "compose" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("---\nname: compose\ndescription: Fixture.\n---\n", encoding="utf-8")
-        self.pipeline_path = self.root / "workflow/pipeline.toml"
+        self.pipeline_path = self.root / "workflow/pipelines/interruptions.toml"
+        self.pipeline_path.parent.mkdir()
         command = json.dumps([sys.executable, "-c", "print('captured')"])
         self.pipeline_path.write_text(
             textwrap.dedent(

@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from ._config.config_errors import PipelineConfigError
-from ._config.config_fields import FieldContext
-from ._config.config_loader import IDENTIFIER_PATTERN, _Loader, load_pipeline, read_pipeline_document
+from ._config.config_fields import FieldContext, IDENTIFIER_PATTERN
+from ._config.config_loader import _Loader, load_pipeline, read_pipeline_document
 from ._config.config_models import PipelineConfig
 from ._config.skill_sources import SkillBindings
 
@@ -25,7 +25,7 @@ PIPELINE_PATH_PATTERN = re.compile(r"^pipelines/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-
 class PipelineRegistration:
     id: str
     path: Path
-    declared_path: str | None = None
+    declared_path: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,8 +86,6 @@ class PipelineRegistry:
         context.workflow_path(REGISTRY_PATH, "registry")
         for item in self.pipelines:
             declared = item.declared_path
-            if declared is None and item.path.is_relative_to(self.path.parent):
-                declared = item.path.relative_to(self.path.parent).as_posix()
             if not isinstance(declared, str) or not PIPELINE_PATH_PATTERN.fullmatch(declared):
                 context.fail("unsafe-pipeline-path", "invalid registered graph location",
                              field="pipelines.path", value=declared,

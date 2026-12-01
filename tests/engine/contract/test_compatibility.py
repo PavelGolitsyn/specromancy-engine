@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -29,12 +28,10 @@ class CompatibilityContractTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIs(getattr(config, name), getattr(config_models, name))
         self.assertIs(config.PipelineConfigError, config_errors.PipelineConfigError)
-        self.assertIs(config._MISSING, config_errors._MISSING)
         for module, names in (
-            (config_loader, ("_Loader", "_discover_root", "SUPPORTED_SCHEMA_VERSION", "load_pipeline")),
-            (config_fields, ("IDENTIFIER_PATTERN", "_safe_declared_path")),
-            (config_phase_parser, ("MUTATION_POLICIES", "VALIDATOR_TYPES",
-                                   "_validate_inputs", "_validate_output_pattern")),
+            (config_loader, ("SUPPORTED_SCHEMA_VERSION", "load_pipeline")),
+            (config_fields, ("IDENTIFIER_PATTERN",)),
+            (config_phase_parser, ("MUTATION_POLICIES", "VALIDATOR_TYPES")),
         ):
             for name in names:
                 with self.subTest(name=name):
@@ -44,23 +41,6 @@ class CompatibilityContractTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertIs(getattr(validation, name), getattr(schema_validation, name))
-
-    def test_private_loader_parser_entry_points_remain_usable(self) -> None:
-        fixture = CompatibilityFixture()
-        self.addCleanup(fixture.close)
-        raw = tomllib.loads(fixture.path.read_text(encoding="utf-8"))
-        loader = config._Loader(fixture.path, fixture.root)
-        self.assertEqual(loader.parse(raw), fixture.pipeline)
-        for phase_raw, phase in zip(raw["phases"], fixture.pipeline.phases):
-            with self.subTest(phase=phase.id):
-                self.assertEqual(loader.parse_phase(phase_raw), phase)
-                self.assertEqual(loader.parse_validator(phase_raw, phase.id), phase.validator)
-                self.assertEqual(loader.parse_commands(phase_raw, phase.id), phase.commands)
-                self.assertEqual(
-                    tuple(loader.parse_transition(item, phase.id)
-                          for item in phase_raw["transitions"]),
-                    phase.transitions,
-                )
 
     def test_public_imports_and_compatibility_aliases_remain_available(self) -> None:
         self.assertIs(engine.EngineError, engine_errors.EngineError)

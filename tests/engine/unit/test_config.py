@@ -74,15 +74,16 @@ class PipelineFixture:
         skill = self.root / "workflow" / "skills" / "compose" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("---\nname: compose\ndescription: Test.\n---\n", encoding="utf-8")
-        templates = self.root / "workflow/config" / "templates"
+        templates = self.root / "workflow/templates"
         templates.mkdir(parents=True)
         (templates / "result.md").write_text("# Result\n", encoding="utf-8")
-        self.path = self.root / "workflow/config" / "pipeline.toml"
+        self.path = self.root / "workflow/pipelines/fixture.toml"
+        self.path.parent.mkdir()
 
     def close(self) -> None:
         self.temporary.cleanup()
 
-    def write(self, content: str, name: str = "pipeline.toml") -> Path:
+    def write(self, content: str, name: str = "fixture.toml") -> Path:
         path = self.path.with_name(name)
         path.write_text(content, encoding="utf-8")
         return path
@@ -240,14 +241,14 @@ class ConfigTests(unittest.TestCase):
             pipeline.version = 2  # type: ignore[misc]
 
     def test_table_driven_valid_fixtures_include_unrelated_phase_names(self) -> None:
-        for name, expected in (
-            ("config-valid-minimal", ("compose",)),
-            ("config-valid-branch", ("inspect", "transform", "verify")),
-            ("config-valid-loop", ("transform", "verify")),
+        for name, graph, expected in (
+            ("config-valid-minimal", "minimal", ("compose",)),
+            ("config-valid-branch", "branch", ("inspect", "transform", "verify")),
+            ("config-valid-loop", "bounded-loop", ("transform", "verify")),
         ):
             with self.subTest(name=name):
                 fixture = FIXTURES / name
-                loaded = load_pipeline(fixture / "workflow/pipeline.toml", fixture)
+                loaded = load_pipeline(fixture / f"workflow/pipelines/{graph}.toml", fixture)
                 self.assertEqual(loaded.phase_ids, expected)
 
     def test_duplicate_phase_is_rejected(self) -> None:
@@ -371,7 +372,7 @@ class ConfigTests(unittest.TestCase):
         )
         phase = PHASE.replace(
             'output_name = "{visit:03}-result.md"',
-            'output_name = "{visit:03}-result.md"\noutput_template = "templates/missing.md"',
+            'output_name = "{visit:03}-result.md"\noutput_template = "../templates/missing.md"',
         )
         self.assert_error(document(phase), "missing-file")
 
@@ -409,12 +410,12 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as outside:
             target = Path(outside) / "target.md"
             target.write_text("# Outside\n", encoding="utf-8")
-            link = self.fixture.root / "workflow/config" / "templates" / "link.md"
+            link = self.fixture.root / "workflow/templates" / "link.md"
             link.symlink_to(target)
             phase = PHASE.replace(
                 'output_name = "{visit:03}-result.md"',
                 'output_name = "{visit:03}-result.md"\n'
-                'output_template = "templates/link.md"',
+                'output_template = "../templates/link.md"',
             )
             self.assert_error(document(phase), "unsafe-path")
 
@@ -534,18 +535,18 @@ class ConfigTests(unittest.TestCase):
     def test_declared_and_resolved_paths_are_retained(self) -> None:
         phase = PHASE.replace(
             'output_name = "{visit:03}-result.md"',
-            'output_name = "{visit:03}-result.md"\noutput_template = "templates/result.md"',
+            'output_name = "{visit:03}-result.md"\noutput_template = "../templates/result.md"',
         )
         loaded = load_pipeline(self.fixture.write(document(phase)))
         configured = loaded.phase("compose")
-        self.assertEqual(configured.output_template, "templates/result.md")
+        self.assertEqual(configured.output_template, "../templates/result.md")
         self.assertEqual(
             configured.output_template_path,
-            (self.fixture.root / "workflow/config" / "templates" / "result.md").resolve(),
+            (self.fixture.root / "workflow/templates" / "result.md").resolve(),
         )
 
     def test_unsupported_json_schema_keyword_is_rejected_at_load(self) -> None:
-        schema = self.fixture.root / "workflow/config" / "result.schema.json"
+        schema = self.fixture.path.with_name("result.schema.json")
         schema.write_text('{"type":"string","minLength":1}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',

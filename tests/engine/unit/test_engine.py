@@ -68,7 +68,8 @@ class EngineFixture:
             path.write_text(
                 f"---\nname: {name}\ndescription: Fixture.\n---\n", encoding="utf-8"
             )
-        self.pipeline_path = self.root / "workflow/pipeline.toml"
+        self.pipeline_path = self.root / "workflow/pipelines/engine-fixture.toml"
+        self.pipeline_path.parent.mkdir()
         self.pipeline_path.write_text(textwrap.dedent(PIPELINE), encoding="utf-8")
         self.pipeline = load_pipeline(self.pipeline_path, self.root)
         self.store = RunStore(self.root)

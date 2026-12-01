@@ -8,25 +8,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .config_errors import PipelineConfigError, _MISSING
-from .config_fields import FieldContext, IDENTIFIER_PATTERN, _safe_declared_path
-from .config_models import (
-    PhaseConfig,
-    PipelineConfig,
-    TransitionConfig,
-    ValidationCommand,
-    ValidatorConfig,
-)
-from .config_phase_parser import (
-    MUTATION_POLICIES,
-    VALIDATOR_TYPES,
-    _validate_inputs,
-    _validate_output_pattern,
-    parse_commands,
-    parse_phase,
-    parse_transition,
-    parse_validator,
-)
+from .config_errors import PipelineConfigError
+from .config_fields import FieldContext
+from .config_models import PipelineConfig
+from .config_phase_parser import _validate_output_pattern, parse_phase
 from .config_serialization import _canonical_document, _encode_canonical_document
 from .skill_sources import SkillBindings
 from ..graph import validate_graph
@@ -43,7 +28,7 @@ def _discover_root(path: Path) -> Path | None:
 
 
 class _Loader(FieldContext):
-    """Pipeline assembly with inherited field helpers and legacy parser delegates."""
+    """Assemble a pipeline from its configuration fields."""
 
     def parse(self, raw: Mapping[str, Any], *, adapter_bindings: SkillBindings | None = None) -> PipelineConfig:
         allowed_top = {
@@ -101,7 +86,7 @@ class _Loader(FieldContext):
                 value=raw_phases,
                 remediation="declare one or more [[phases]] tables",
             )
-        phases = tuple(self.parse_phase(item) for item in raw_phases)
+        phases = tuple(parse_phase(self, item) for item in raw_phases)
         bindings = adapter_bindings if adapter_bindings is not None else SkillBindings()
         bindings.bind_graph(self, phases)
         if adapter_bindings is None:
@@ -143,22 +128,6 @@ class _Loader(FieldContext):
             canonical_json=canonical_json,
             config_hash=config_hash,
         )
-
-    def parse_phase(self, value: Any) -> PhaseConfig:
-        return parse_phase(self, value)
-
-    def parse_validator(
-        self, phase_raw: Mapping[str, Any], phase_id: str
-    ) -> ValidatorConfig:
-        return parse_validator(self, phase_raw, phase_id)
-
-    def parse_commands(
-        self, raw: Mapping[str, Any], phase_id: str
-    ) -> tuple[ValidationCommand, ...]:
-        return parse_commands(self, raw, phase_id)
-
-    def parse_transition(self, value: Any, phase_id: str) -> TransitionConfig:
-        return parse_transition(self, value, phase_id)
 
 
 def load_pipeline(

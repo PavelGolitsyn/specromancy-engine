@@ -236,7 +236,8 @@ Segments use letters, numbers, underscores or hyphens. Unsafe, escaping,
 missing and duplicate paths are rejected with `INVALID_PIPELINE` diagnostics.
 The registry format is published in `src/specromancy_engine/schemas/pipelines.schema.json`;
 filesystem containment and cross-file identity are additionally validated by
-the loader. `load_registry(root)` returns immutable registrations; `load(id)`
+the loader. Each immutable `PipelineRegistration` contains the ID, resolved
+`path`, and registry-relative `declared_path`. `load_registry(root).load(id)`
 validates the selected graph and `load_all()` validates every registration.
 `load_pipeline(path, root)` remains a low-level explicit-path API with no default.
 

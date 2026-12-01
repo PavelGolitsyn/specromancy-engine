@@ -53,7 +53,8 @@ class SafetyFixture:
             skill = self.root / "workflow" / "skills" / name / "SKILL.md"
             skill.parent.mkdir(parents=True, exist_ok=True)
             skill.write_text(f"---\nname: {name}\ndescription: Test.\n---\n")
-        self.pipeline_path = self.root / "workflow/pipeline.toml"
+        self.pipeline_path = self.root / "workflow/pipelines/safety.toml"
+        self.pipeline_path.parent.mkdir()
         self.pipeline_path.write_text(
             textwrap.dedent(
                 f"""

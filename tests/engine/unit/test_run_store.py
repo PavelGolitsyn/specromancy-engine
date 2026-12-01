@@ -65,7 +65,8 @@ class StoreFixture:
             "---\nname: compose\ndescription: Test skill.\n---\n",
             encoding="utf-8",
         )
-        self.pipeline_path = self.root / "workflow/pipeline.toml"
+        self.pipeline_path = self.root / "workflow/pipelines/fixture.toml"
+        self.pipeline_path.parent.mkdir()
         self.pipeline_path.write_text(textwrap.dedent(PIPELINE), encoding="utf-8")
         self.pipeline = load_pipeline(self.pipeline_path, self.root)
 

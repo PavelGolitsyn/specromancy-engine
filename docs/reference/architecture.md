@@ -147,9 +147,7 @@ Graph-relative templates and validators may use parent segments within `workflow
 phase, validator, command, transition, input, and output-pattern parsing. Validator
 parsing reads schema files through `schema_validation` in the existing check order.
 
-`_Loader` retains its field methods through `FieldContext` inheritance and its
-phase-parser methods through delegates. Existing helpers/constants remain
-re-exported through the loader and public facade. Field parsing does not import
+Field parsing does not import
 phase parsing; neither parsing module imports the loader, facade, CLI, engine,
 or run storage. Graph analysis remains in `graph`, with diagnostic callbacks
 supplied by the loader. Models, diagnostics, canonical serialization,
