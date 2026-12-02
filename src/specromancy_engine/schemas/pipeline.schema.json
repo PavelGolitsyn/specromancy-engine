@@ -51,8 +51,6 @@
           "required": ["type"],
           "properties": {
             "type": {"enum": ["markdown", "json", "file"]},
-            "required_headings": {"$ref": "#/$defs/stringList"},
-            "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
             "path": {"type": "string", "minLength": 1}
           }
         }

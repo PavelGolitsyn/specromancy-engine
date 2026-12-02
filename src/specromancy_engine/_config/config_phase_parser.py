@@ -178,49 +178,14 @@ def parse_validator(
     context: FieldContext, phase_raw: Mapping[str, Any], phase_id: str
 ) -> ValidatorConfig:
     raw = phase_raw.get("validator")
-    required_headings_raw: Any = phase_raw.get("required_headings", [])
-    heading_occurrence_raw: Any = phase_raw.get(
-        "heading_occurrence", "exactly-once"
-    )
     declared_path_raw = None
     if isinstance(raw, str):
         validator_type = context.require_string(raw, "validator", phase=phase_id)
     elif isinstance(raw, Mapping):
-        context.check_unknown(
-            raw,
-            {
-                "type",
-                "required_headings",
-                "heading_occurrence",
-                "path",
-            },
-            phase=phase_id,
-        )
+        context.check_unknown(raw, {"type", "path"}, phase=phase_id)
         validator_type = context.require_string(
             raw.get("type"), "validator.type", phase=phase_id
         )
-        if "required_headings" in raw:
-            if "required_headings" in phase_raw:
-                context.fail(
-                    "conflicting-fields",
-                    "required_headings is declared twice",
-                    phase=phase_id,
-                    field="required_headings",
-                    value=required_headings_raw,
-                    remediation="declare headings either beside or inside validator",
-                )
-            required_headings_raw = raw["required_headings"]
-        if "heading_occurrence" in raw:
-            if "heading_occurrence" in phase_raw:
-                context.fail(
-                    "conflicting-fields",
-                    "heading_occurrence is declared twice",
-                    phase=phase_id,
-                    field="heading_occurrence",
-                    value=heading_occurrence_raw,
-                    remediation="declare it either beside or inside validator",
-                )
-            heading_occurrence_raw = raw["heading_occurrence"]
         declared_path_raw = raw.get("path")
     else:
         context.fail(
@@ -241,7 +206,7 @@ def parse_validator(
             remediation=f"choose one of {', '.join(sorted(VALIDATOR_TYPES))}",
         )
     required_headings = context.string_list(
-        required_headings_raw,
+        phase_raw.get("required_headings", []),
         "required_headings",
         phase=phase_id,
     )
@@ -255,7 +220,7 @@ def parse_validator(
             remediation="remove the headings or use validator = 'markdown'",
         )
     heading_occurrence = context.require_string(
-        heading_occurrence_raw, "heading_occurrence", phase=phase_id
+        phase_raw.get("heading_occurrence", "exactly-once"), "heading_occurrence", phase=phase_id
     )
     if heading_occurrence not in {"exactly-once", "at-least-once"}:
         context.fail(
@@ -266,7 +231,7 @@ def parse_validator(
             value=heading_occurrence,
             remediation="choose exactly-once or at-least-once",
         )
-    if validator_type != "markdown" and heading_occurrence_raw != "exactly-once":
+    if validator_type != "markdown" and heading_occurrence != "exactly-once":
         context.fail(
             "invalid-validator-rule",
             "heading_occurrence is supported only by the markdown validator",

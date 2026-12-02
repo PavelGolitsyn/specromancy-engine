@@ -125,8 +125,8 @@ the canonical procedure in `action.skill` and checks its bytes on continuation.
 can reference shared `workflow/templates/`; multiple graphs may use the same
 canonical skill or template.
 The `.agents/skills/specromancy-*` namespace holds generated launch skills and
-is not a phase-procedure customization surface. A Markdown validator can
-declare `required_headings` and `heading_occurrence`; a JSON validator may use
+is not a phase-procedure customization surface. For Markdown validation,
+`required_headings` and `heading_occurrence` are optional phase fields. A JSON validator may use
 the documented project-owned schema subset. Templates should contain every
 required heading exactly once and meaningful placeholder content that a valid
 artifact must replace.
