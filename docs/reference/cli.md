@@ -149,6 +149,5 @@ Full public contracts are recorded in [contracts.md](contracts.md).
 Malformed run or visit statuses, including JSON arrays and objects, return
 `corrupt-run` (12), with `manifest status is invalid` or
 `visit identity or status is invalid`. These failures occur before audit recovery
-and leave persisted files unchanged. Other deliberately permissive version-1
-nested fields retain their existing acceptance; see the
+and leave persisted files unchanged. See the
 [persisted-status contract](contracts.md#malformed-persisted-statuses).

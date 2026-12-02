@@ -84,6 +84,8 @@ def validate_manifest(value: dict[str, Any], run_id: str) -> None:
         isinstance(item, dict) for item in value["approvals"]
     ):
         invalid_manifest(run_id, "approvals must be an ordered object list")
+    if any(item.get("kind") not in ("action", "transition") for item in value["approvals"]):
+        invalid_manifest(run_id, "approval kind is invalid")
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError) as exc:

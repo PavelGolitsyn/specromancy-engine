@@ -12,7 +12,6 @@ from pathlib import Path
 from specromancy_engine.config import (
     PipelineConfigError,
     load_pipeline,
-    require_pipeline_hash,
 )
 from specromancy_engine.exit_codes import ExitCode
 from tests.engine.support import MultiPipelineFixture, write_workflow_skill
@@ -338,11 +337,6 @@ class ConfigTests(unittest.TestCase):
         )
 
     def test_only_current_pipeline_schema_is_accepted(self) -> None:
-        legacy = PHASE.replace("transition_approval_conditions", "approval_conditions").replace(
-            "action_approval_conditions = []\n", ""
-        )
-        self.assert_error(document(legacy, schema_version="1"), "unsupported-schema-version")
-        self.assert_error(document(legacy), "unknown-field")
         self.assert_error(document(schema_version="1"), "unsupported-schema-version")
 
     def test_reserved_phase_id_is_rejected(self) -> None:
@@ -519,7 +513,7 @@ class ConfigTests(unittest.TestCase):
         )
         self.assertEqual(load_pipeline(first).config_hash, load_pipeline(reordered).config_hash)
 
-    def test_hash_changes_after_semantic_edit_and_drift_is_actionable(self) -> None:
+    def test_hash_changes_after_semantic_edit(self) -> None:
         first = load_pipeline(self.fixture.write(document(), "first.toml"))
         changed_phase = PHASE.replace(
             "Write the result.", "Write a reviewed result."
@@ -528,9 +522,6 @@ class ConfigTests(unittest.TestCase):
             self.fixture.write(document(changed_phase), "changed.toml")
         )
         self.assertNotEqual(first.config_hash, changed.config_hash)
-        with self.assertRaises(PipelineConfigError) as raised:
-            require_pipeline_hash(changed, first.config_hash)
-        self.assertEqual(raised.exception.diagnostic_code, "pipeline-hash-mismatch")
 
     def test_declared_and_resolved_paths_are_retained(self) -> None:
         phase = PHASE.replace(
@@ -544,6 +535,16 @@ class ConfigTests(unittest.TestCase):
             configured.output_template_path,
             (self.fixture.root / "workflow/templates" / "result.md").resolve(),
         )
+
+    def test_validator_table_requires_json_and_a_schema_path(self) -> None:
+        for value, code, field in (
+            ('{type = "markdown"}', "invalid-validator-rule", "validator.type"),
+            ('{type = "file"}', "invalid-validator-rule", "validator.type"),
+            ('{type = "json"}', "invalid-field-type", "validator.path"),
+        ):
+            with self.subTest(value=value):
+                phase = PHASE.replace('validator = "file"', f"validator = {value}")
+                self.assertEqual(self.assert_error(document(phase), code).details["field"], field)
 
     def test_unsupported_json_schema_keyword_is_rejected_at_load(self) -> None:
         schema = self.fixture.path.with_name("result.schema.json")

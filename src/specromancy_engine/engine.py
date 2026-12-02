@@ -19,7 +19,8 @@ from .errors import UsageError
 from .exit_codes import ExitCode
 from .git import GitError, capture_repository_snapshot
 from ._engine.provenance import observe_provenance, pipeline_identity, pipeline_matches, require_provenance
-from .run_store import RunStore, format_timestamp, utc_now
+from .run_store import RunStore
+from ._runs.run_identity import format_timestamp, utc_now
 from ._runs.run_records import (
     RunRecord, VisitRecord, current_visit, require_visit_revision,
 )

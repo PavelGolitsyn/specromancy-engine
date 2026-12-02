@@ -22,7 +22,7 @@ class RecordValidationTests(unittest.TestCase):
         # No status value in this table is accepted version-1 data.
         for path, message in ((("status",), "manifest status is invalid"),
                               (("visits", 0, "status"), "visit identity or status is invalid")):
-            for invalid in (None, False, True, 0, 1, 1.5, "unknown", [], {}):
+            for invalid in (None, False, True, 0, 1, 1.5, "unknown", "failed", [], {}):
                 with self.subTest(path=path, invalid=invalid):
                     value = manifest_at()
                     target = value
@@ -141,7 +141,7 @@ class RecordValidationTests(unittest.TestCase):
 
     def test_open_record_fields_validate_without_mutation(self) -> None:
         cases = [
-            (("approvals",), [{"visit_number": 999, "status": "pending"}]),
+            (("approvals",), [{"kind": "action", "visit_number": 999, "status": "pending"}]),
             (("git",), {"base": [], "head": 42}),
             (("visits", 0, "mutation_baseline"), {"files": []}),
             (("visits", 0, "mutation_result"), [None, 42]),
@@ -173,17 +173,23 @@ class RecordValidationTests(unittest.TestCase):
         ):
             self.assertEqual(record.__required_keys__, set(schema["required"]))
             self.assertEqual(record(), {})
-        self.assertEqual(run_records.ApprovalRecord.__required_keys__, set())
+        self.assertEqual(
+            run_records.ApprovalRecord.__required_keys__,
+            set(run["properties"]["approvals"]["items"]["required"]),
+        )
+
+    def test_transition_approval_without_kind_is_rejected(self) -> None:
+        value = manifest_at("awaiting-approval")
+        del value["approvals"][0]["kind"]
+        with self.assertRaisesRegex(run_store.RunCorruptionError, "approval kind is invalid"):
+            run_validation.validate_manifest(value, RUN_ID)
 
 
-class IdentityCompatibilityTests(unittest.TestCase):
-    def test_facade_reexports_the_original_objects(self) -> None:
+class RunIdentityTests(unittest.TestCase):
+    def test_public_run_store_imports(self) -> None:
         for module, names in (
             (run_errors, ("RunStoreError", "RunNotFoundError", "RunCorruptionError")),
-            (run_identity, ("RUN_ID_PATTERN", "utc_now", "format_timestamp", "validate_run_id",
-                            "is_valid_run_id", "generate_run_id")),
-            (run_records, ("RUN_SCHEMA_VERSION", "EVENT_SCHEMA_VERSION", "EVENT_TYPE_PATTERN",
-                           "RUN_STATUSES", "VISIT_STATUSES")),
+            (run_identity, ("validate_run_id", "generate_run_id")),
         ):
             for name in names:
                 self.assertIs(getattr(run_store, name), getattr(module, name))
@@ -192,7 +198,7 @@ class IdentityCompatibilityTests(unittest.TestCase):
         for value in (datetime(2026, 10, 4, 12, 30, 1, 123456),
                       datetime(2026, 10, 4, 14, 30, 1, 123456,
                                tzinfo=timezone(timedelta(hours=2)))):
-            self.assertEqual(run_store.format_timestamp(value), "2026-10-04T12:30:01.123456Z")
+            self.assertEqual(run_identity.format_timestamp(value), "2026-10-04T12:30:01.123456Z")
             calls = []
             def random_source(size):
                 calls.append(size)
@@ -227,11 +233,11 @@ class SelectionOutcomeTests(unittest.TestCase):
     def test_approval_status_is_global_but_next_command_and_engine_are_per_visit(self) -> None:
         value = manifest_at("awaiting-approval")
         current = value["current_visit"]
-        first = {"status": "pending", "visit_number": current, "reason": "first"}
-        second = {"status": "pending", "visit_number": current, "reason": "second"}
+        first = {"kind": "transition", "status": "pending", "visit_number": current, "reason": "first"}
+        second = {"kind": "transition", "status": "pending", "visit_number": current, "reason": "second"}
         approved = {"kind": "transition", "status": "approved", "visit_number": current}
-        other = {"status": "pending", "visit_number": current + 1}
-        value["approvals"] = [{}, first, second, approved, other]
+        other = {"kind": "transition", "status": "pending", "visit_number": current + 1}
+        value["approvals"] = [first, second, approved, other]
         self.assertIs(build_status(value, None)["pending_approval"], other)
         self.assertIs(pending_approval(value, current), second)
         self.assertIs(approved_record(value, current), approved)

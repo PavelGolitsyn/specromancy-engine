@@ -36,18 +36,3 @@ EXIT_CODE_DESCRIPTIONS = {
     ExitCode.INTERNAL_ERROR: "Internal or corrupt-state error",
     ExitCode.RUN_PAUSED: "Run paused at a configured checkpoint",
 }
-
-# Named integer constants are kept for callers that do not want to import the enum.
-SUCCESS = int(ExitCode.SUCCESS)
-USAGE_ERROR = int(ExitCode.USAGE_ERROR)
-INVALID_PIPELINE = int(ExitCode.INVALID_PIPELINE)
-NOT_FOUND = int(ExitCode.NOT_FOUND)
-ILLEGAL_TRANSITION = int(ExitCode.ILLEGAL_TRANSITION)
-VALIDATION_FAILED = int(ExitCode.VALIDATION_FAILED)
-APPROVAL_REQUIRED = int(ExitCode.APPROVAL_REQUIRED)
-AGENT_ACTION_REQUIRED = int(ExitCode.AGENT_ACTION_REQUIRED)
-RUN_BLOCKED = int(ExitCode.RUN_BLOCKED)
-LOCK_HELD = int(ExitCode.LOCK_HELD)
-ADAPTER_DRIFT = int(ExitCode.ADAPTER_DRIFT)
-INTERNAL_ERROR = int(ExitCode.INTERNAL_ERROR)
-RUN_PAUSED = int(ExitCode.RUN_PAUSED)

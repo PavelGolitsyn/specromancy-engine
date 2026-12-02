@@ -48,9 +48,9 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type"],
+          "required": ["type", "path"],
           "properties": {
-            "type": {"enum": ["markdown", "json", "file"]},
+            "type": {"const": "json"},
             "path": {"type": "string", "minLength": 1}
           }
         }

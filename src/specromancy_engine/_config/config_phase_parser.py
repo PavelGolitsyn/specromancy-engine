@@ -178,7 +178,6 @@ def parse_validator(
     context: FieldContext, phase_raw: Mapping[str, Any], phase_id: str
 ) -> ValidatorConfig:
     raw = phase_raw.get("validator")
-    declared_path_raw = None
     if isinstance(raw, str):
         validator_type = context.require_string(raw, "validator", phase=phase_id)
     elif isinstance(raw, Mapping):
@@ -186,15 +185,14 @@ def parse_validator(
         validator_type = context.require_string(
             raw.get("type"), "validator.type", phase=phase_id
         )
-        declared_path_raw = raw.get("path")
     else:
         context.fail(
             "invalid-field-type",
-            "validator must be a type string or table",
+            "validator must be a type string or a JSON schema table",
             phase=phase_id,
             field="validator",
             value=raw,
-            remediation="use markdown, json, or file",
+            remediation="use markdown, json, file, or a JSON validator table with a path",
         )
     if validator_type not in VALIDATOR_TYPES:
         context.fail(
@@ -243,22 +241,22 @@ def parse_validator(
     declared_path: str | None = None
     resolved_path: Path | None = None
     json_schema: Mapping[str, Any] | None = None
-    if declared_path_raw is not None:
+    if isinstance(raw, Mapping):
+        if validator_type != "json":
+            context.fail(
+                "invalid-validator-rule",
+                "a validator table is supported only by the JSON validator",
+                phase=phase_id,
+                field="validator.type",
+                value=validator_type,
+                remediation="use a validator type string",
+            )
         declared_path = context.require_string(
-            declared_path_raw, "validator.path", phase=phase_id
+            raw.get("path"), "validator.path", phase=phase_id
         )
         resolved_path = context.workflow_path(
             declared_path, "validator.path", phase=phase_id, base=context.path.parent, allow_parent=True,
         )
-        if validator_type != "json":
-            context.fail(
-                "invalid-validator-rule",
-                "a validator schema path is supported only by the JSON validator",
-                phase=phase_id,
-                field="validator.path",
-                value=declared_path,
-                remediation="remove the path or use validator = 'json'",
-            )
         try:
             json_schema = load_json_schema(resolved_path, read_bytes=context.read_bytes)
         except SchemaDefinitionError as exc:

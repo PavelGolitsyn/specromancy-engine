@@ -325,7 +325,7 @@ Approval locking covers request, grant, and invalidation decisions. It does not
 make validation and sealing atomic with external artifact or repository edits,
 nor establish general command-level concurrency safety. Duplicate continuations
 may execute validation commands more than once. Interrupted initialization and
-weakly accepted version-1 nested records also retain their existing limitations.
+open nested record fields also retain their existing limitations.
 The [follow-on integration record](../implementation-history/refactoring/15-follow-on-integration.md)
 links the two intentional corrections to tests and defines the evidence and
 decisions required before these deferred areas can be changed.

@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 import specromancy_engine
 from specromancy_engine import config, engine, hashing
-from specromancy_engine._config import config_errors, config_fields, config_loader, config_models
-from specromancy_engine._config import config_phase_parser
+from specromancy_engine._config import config_errors, config_loader, config_models
 from specromancy_engine._engine import engine_errors
 from specromancy_engine.engine import Engine
 from tests.engine.contract.compatibility_support import (
@@ -27,14 +26,7 @@ class CompatibilityContractTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIs(getattr(config, name), getattr(config_models, name))
         self.assertIs(config.PipelineConfigError, config_errors.PipelineConfigError)
-        for module, names in (
-            (config_loader, ("SUPPORTED_SCHEMA_VERSION", "load_pipeline")),
-            (config_fields, ("IDENTIFIER_PATTERN",)),
-            (config_phase_parser, ("MUTATION_POLICIES", "VALIDATOR_TYPES")),
-        ):
-            for name in names:
-                with self.subTest(name=name):
-                    self.assertIs(getattr(config, name), getattr(module, name))
+        self.assertIs(config.load_pipeline, config_loader.load_pipeline)
 
     def test_public_imports(self) -> None:
         self.assertIs(engine.EngineError, engine_errors.EngineError)

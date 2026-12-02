@@ -71,7 +71,7 @@ def pipeline(*, max_visits=None, max_traversals=None):
 
 class VisitDecisionTests(unittest.TestCase):
     def test_activation_table_and_paused_guard_priority(self):
-        for status in ("pending", "active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             for paused in (False, True):
                 with self.subTest(status=status, paused=paused):
                     source = manifest(status, run_status="paused" if paused else "active")
@@ -89,7 +89,7 @@ class VisitDecisionTests(unittest.TestCase):
                     self.assertEqual(source, before)
 
     def test_completion_and_transition_have_different_guards(self):
-        for status in ("pending", "active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             with self.subTest(status=status):
                 source = manifest(status)
                 if status == "completed":
@@ -179,7 +179,7 @@ class VisitDecisionTests(unittest.TestCase):
         self.assertEqual(source, manifest("awaiting-approval"))
 
     def test_resume_table_releases_only_a_pending_checkpoint(self):
-        for status in ("active", "awaiting-agent", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("active", "awaiting-agent", "awaiting-approval", "completed", "blocked"):
             source = manifest(run_status=status)
             result = decisions.resume_paused(source)
             self.assertIsNone(result.event_type)
@@ -189,7 +189,7 @@ class VisitDecisionTests(unittest.TestCase):
         self.assertEqual(result.manifest["status"], "awaiting-agent")
         self.assertEqual(result.manifest["visits"], source["visits"])
         self.assertIsNone(decisions.resume_paused(result.manifest).event_type)
-        for status in ("active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("active", "awaiting-approval", "completed", "blocked"):
             with self.assertRaises(RunCorruptionError):
                 decisions.resume_paused(manifest(status, run_status="paused"))
         source["current_visit"] = None

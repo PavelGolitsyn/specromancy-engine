@@ -17,7 +17,6 @@ from specromancy_engine.run_store import (
     RunCorruptionError,
     RunStore,
     generate_run_id,
-    is_valid_run_id,
     validate_run_id,
 )
 from specromancy_engine._runs.visit_preparation import collect_resources
@@ -81,7 +80,7 @@ class RunIdTests(unittest.TestCase):
             random_source=lambda count: bytes.fromhex("a1b2c3d4"),
         )
         self.assertEqual(run_id, "20260925T143001Z-a1b2c3d4")
-        self.assertTrue(is_valid_run_id(run_id))
+        self.assertEqual(validate_run_id(run_id), run_id)
         without_argument = generate_run_id(
             clock=lambda: datetime(2026, 9, 25, 14, 30, 1, tzinfo=timezone.utc),
             random_source=lambda: "01020304",
@@ -297,10 +296,10 @@ class RunStoreTests(unittest.TestCase):
 
     def test_valid_but_unaudited_manifest_edit_is_detected_as_corruption(self) -> None:
         manifest = self.create()
-        manifest["status"] = "failed"
+        manifest["git"]["head"] = "0" * 40
         path = self.store.run_directory(RUN_ID) / "run.json"
         path.write_text(json.dumps(manifest), encoding="utf-8")
-        with self.assertRaises(RunCorruptionError):
+        with self.assertRaisesRegex(RunCorruptionError, "manifest and event log disagree"):
             self.store.load(RUN_ID)
 
     def test_path_escaping_manifest_reference_is_corruption(self) -> None:

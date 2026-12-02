@@ -283,7 +283,7 @@ class ApprovalService:
         self, manifest: RunRecord, visit: VisitRecord, approval: ApprovalRecord,
     ) -> None:
         current_hash = ""
-        if approval.get("kind") != "action":
+        if approval["kind"] == "transition":
             try:
                 current_hash = self.artifact_hash(manifest, visit)
             except EngineError:

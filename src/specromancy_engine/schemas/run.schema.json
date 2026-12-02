@@ -49,7 +49,14 @@
     "created_at": {"$ref": "#/$defs/timestamp"},
     "updated_at": {"$ref": "#/$defs/timestamp"},
     "visits": {"type": "array", "items": {"$ref": "#/$defs/visit"}},
-    "approvals": {"type": "array", "items": {"type": "object"}},
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {"kind": {"enum": ["action", "transition"]}}
+      }
+    },
     "terminal_result": {},
     "block_reason": {}
   },
@@ -62,10 +69,10 @@
     "path": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*\\\\).+$"},
     "timestamp": {"type": "string", "pattern": "Z$"},
     "status": {
-      "enum": ["active", "awaiting-agent", "awaiting-approval", "paused", "completed", "failed", "blocked"]
+      "enum": ["active", "awaiting-agent", "awaiting-approval", "paused", "completed", "blocked"]
     },
     "visitStatus": {
-      "enum": ["pending", "active", "awaiting-approval", "completed", "failed", "blocked"]
+      "enum": ["pending", "active", "awaiting-approval", "completed", "blocked"]
     },
     "sealedArtifact": {
       "type": "object",
