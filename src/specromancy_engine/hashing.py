@@ -29,10 +29,6 @@ def sha256_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def sha256_text(content: str) -> str:
-    return sha256_bytes(content.encode("utf-8"))
-
-
 def sha256_json(value: Any) -> str:
     return sha256_bytes(canonical_json_bytes(value))
 

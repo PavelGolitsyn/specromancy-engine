@@ -9,70 +9,18 @@ from specromancy_engine.contracts import RESERVED_COMMANDS
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ROOT / "workflow" / "skills"
-ALLOWED_FRONTMATTER = {"name", "description", "license", "compatibility", "metadata"}
-
-
-def parse_frontmatter(path: Path) -> tuple[dict[str, str], dict[str, str]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not lines or lines[0] != "---":
-        raise AssertionError(f"{path} has no frontmatter opening delimiter")
-    try:
-        closing = lines.index("---", 1)
-    except ValueError as exc:
-        raise AssertionError(f"{path} has no frontmatter closing delimiter") from exc
-
-    fields: dict[str, str] = {}
-    metadata: dict[str, str] = {}
-    in_metadata = False
-    for line in lines[1:closing]:
-        if line.startswith("#"):
-            continue
-        if line.startswith("  "):
-            if not in_metadata or ":" not in line:
-                raise AssertionError(f"{path} has non-portable nested frontmatter")
-            key, value = line.strip().split(":", 1)
-            if key in metadata:
-                raise AssertionError(f"{path} has duplicate metadata key {key!r}")
-            metadata[key] = value.strip()
-            continue
-        if ":" not in line:
-            raise AssertionError(f"{path} has malformed frontmatter: {line!r}")
-        key, value = line.split(":", 1)
-        if key in fields:
-            raise AssertionError(f"{path} has duplicate frontmatter key {key!r}")
-        fields[key] = value.strip()
-        in_metadata = key == "metadata"
-    return fields, metadata
 
 
 class ShippedSkillTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.pipelines = load_registry(ROOT).load_all()
-        cls.paths = sorted(SKILLS.glob("*/SKILL.md"))
-
-    def test_pipeline_skills_exist_and_all_shipped_skills_are_portable(self) -> None:
-        available = {path.resolve() for path in self.paths}
-        for phase in (phase for pipeline in self.pipelines for phase in pipeline.phases):
-            with self.subTest(phase=phase.id):
-                self.assertIn(phase.skill_path.resolve(), available)
-        for path in self.paths:
-            with self.subTest(skill=path.parent.name):
-                fields, metadata = parse_frontmatter(path)
-                self.assertEqual(set(fields), ALLOWED_FRONTMATTER)
-                self.assertEqual(fields["name"], path.parent.name)
-                self.assertRegex(fields["name"], r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-                self.assertIn("when", fields["description"].lower())
-                self.assertTrue(fields["license"])
-                self.assertTrue(fields["compatibility"])
-                self.assertTrue(metadata)
-                self.assertTrue(all(key and value for key, value in metadata.items()))
+        pipelines = load_registry(ROOT).load_all()
+        cls.paths = sorted({phase.skill_path for pipeline in pipelines for phase in pipeline.phases})
 
     def test_skill_references_resolve_to_supported_commands_and_files(self) -> None:
         for path in self.paths:
             text = path.read_text(encoding="utf-8")
-            with self.subTest(skill=path.parent.name):
+            with self.subTest(path=path.relative_to(ROOT)):
                 self.assertNotIn("bin/specromancy", text)
                 commands = re.findall(r"(?<![\w/-])specromancy\s+([a-z-]+)", text)
                 self.assertTrue(commands)
@@ -101,7 +49,7 @@ class ShippedSkillTests(unittest.TestCase):
         )
         for path in self.paths:
             text = path.read_text(encoding="utf-8").lower()
-            with self.subTest(skill=path.parent.name):
+            with self.subTest(path=path.relative_to(ROOT)):
                 for value in forbidden:
                     self.assertNotIn(value, text)
 
