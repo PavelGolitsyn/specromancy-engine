@@ -1,7 +1,7 @@
 """Execute consumer documentation against the active installed engine.
 
-For a wheel-only check, copy this module, examples/release-documentation/,
-docs/guides/installation.md and the frozen generator-v2 adapter fixture outside the producer. Set
+For a wheel-only check, copy this module, examples/release-documentation/, and
+docs/guides/installation.md outside the producer. Set
 SPECROMANCY_CONSUMER_BUNDLE to that bundle root and run this module there with
 the wheel environment's Python. No tests build or install dependencies.
 """
@@ -167,36 +167,6 @@ class ReleaseDocumentationTests(unittest.TestCase):
             self.assertNotIn(link, text)
             reference = re.search(r"\[draft template\]\(([^)]+)\)", canonical.read_text()).group(1)
             self.assertEqual((canonical.parent / reference).resolve(), Path(action["template"]["absolute_path"]))
-
-    def test_v2_upgrade_rejects_matching_hash_claim_before_touching_files(self) -> None:
-        fixture = BUNDLE / "tests/engine/fixtures/refactoring-compatibility/adapters-generator-v2.json"
-        for name, record in json.loads(fixture.read_bytes()).items():
-            path = self.root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(record["text"])
-        manifest = self.root / "adapters/manifest.json"
-        valid = manifest.read_bytes()
-        forged = json.loads(valid)
-        instructions = self.root / "AGENTS.md"
-        instructions.write_bytes(b"# Hand-written consumer policy\n")
-        forged["generated"].append({"path": "AGENTS.md", "target": "codex",
-                                    "sha256": hashlib.sha256(instructions.read_bytes()).hexdigest()})
-        manifest.write_text(json.dumps(forged))
-        before = snapshot(self.root)
-        for options in ((), ("--check",)):
-            result = self.command("adapters", "generate", *options, expected=11)
-            self.assertIn("outside generated adapter locations", result["message"])
-            self.assertEqual(result["details"]["path"], "AGENTS.md")
-            self.assertEqual(snapshot(self.root), before)
-        manifest.write_bytes(valid)
-        before = snapshot(self.root)
-        refused = self.command("adapters", "generate", expected=11)
-        self.assertEqual(refused["details"]["unowned"], ["AGENTS.md"])
-        self.assertEqual(snapshot(self.root), before)
-        instructions.replace(self.root / "workflow/instructions.md")
-        self.command("adapters", "generate")
-        self.command("adapters", "generate", "--check")
-        self.assertEqual(json.loads(manifest.read_bytes())["schema_version"], 2)
 
     def write_draft(self, action: dict) -> None:
         Path(action["output"]["absolute_path"]).write_text(

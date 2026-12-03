@@ -9,7 +9,6 @@ and fixtures when changing a stored representation incompatibly.
 Public imports use the `specromancy_engine` package-level exports and the
 `specromancy_engine.config`, `specromancy_engine.engine`, `specromancy_engine.run_store`,
 `specromancy_engine.registry`, `specromancy_engine.adapters`, and `specromancy_engine.cli` facades.
-Facade re-exports and compatibility aliases refer to the defining objects.
 For example, use `from specromancy_engine import Engine`.
 The source tree lives under `src/specromancy_engine/`; its four JSON schemas are
 packaged under `specromancy_engine/schemas/` in the installed distribution.
@@ -58,7 +57,7 @@ Each root owns its registry, graphs, skills, templates, validator schemas, and
 `.specromancy/runs/`. Graph and resource resolution is scoped to that root on
 each load; identical pipeline IDs in different projects do not share state.
 Skills resolve from the root; templates and validator schemas resolve from the
-graph's directory. Explicit workflow sources use the containment rules below.
+graph's directory. Workflow sources use the containment rules below.
 No installed command
 requires writes to the package, the producer checkout, or home-directory
 configuration. Python bytecode caching can be disabled independently with
@@ -209,12 +208,8 @@ and Hermes list the shared skills in `discovery_paths`. Each launch embeds the
 coordination procedure with the registered pipeline ID.
 
 Generation and check validate the previous manifest's generator identity and
-ownership records. Schema 1 generators 1 and 2 use their original single-target
-mapping. Under `.agents` they own only recorded `skills/specromancy-*/SKILL.md`
-outputs. Their Claude mirrors retain the original `.claude/skills/*/SKILL.md`
-grammar. Generator 3 requires the original all-target mapping. Generator 4
-validates attribution against its recorded selection. Both schema-2 versions
-check the consuming targets in both directions. Unrelated
+ownership records. Generator 4 validates each path against the consuming targets
+in its recorded selection and checks each target's path list. Unrelated
 skills beside expected outputs are ignored. An existing expected file requires
 valid prior ownership even when its bytes match. Regeneration restores edited
 current outputs and removes stale owned outputs only while their recorded hashes
@@ -240,7 +235,8 @@ Segments use letters, numbers, underscores or hyphens. Unsafe, escaping,
 missing and duplicate paths are rejected with `INVALID_PIPELINE` diagnostics.
 The registry format is published in `src/specromancy_engine/schemas/pipelines.schema.json`;
 filesystem containment and cross-file identity are additionally validated by
-the loader. `load_registry(root)` returns immutable registrations; `load(id)`
+the loader. Each immutable `PipelineRegistration` contains the ID, resolved
+`path`, and registry-relative `declared_path`. `load_registry(root).load(id)`
 validates the selected graph and `load_all()` validates every registration.
 `load_pipeline(path, root)` remains a low-level explicit-path API with no default.
 
@@ -256,7 +252,7 @@ help remains available without one.
 
 ### Workflow-owned procedures (pipeline schema 2)
 
-A phase may declare `skill_source = "workflow/skills/compose/SKILL.md"` alongside
+Each phase declares `skill_source = "workflow/skills/compose/SKILL.md"` alongside
 `skill = "compose"`. The identifier remains lowercase kebab-case. The source
 is a repository-relative POSIX file path with no parent segments. The parser
 normalizes redundant separators and current-directory segments, stores this
@@ -266,7 +262,7 @@ location and the symlink target of each procedure, output template, and validato
 must be inside a non-symlinked `workflow/` directory. Templates and validators
 retain their graph-relative bases, including safe `../templates/` references.
 
-Each explicit skill has portable UTF-8 frontmatter with a matching `name` and a
+Each skill has portable UTF-8 frontmatter with a matching `name` and a
 nonempty `description`. See [authoring pipelines](../guides/authoring-pipelines.md#skills-and-templates)
 for the supported fields. Each identifier binds to one normalized declaration
 and one resolved file. A file can serve multiple phases under the same identifier.
@@ -276,10 +272,6 @@ path checks bindings across the registry and requires explicit sources in every 
 the registry. Its `load_adapter_pipelines(root)` method rechecks the supplied
 registry and registration paths before loading graphs and reuses the parsed registry.
 
-When the field is omitted, the engine resolves the procedure at
-`.agents/skills/<skill>/SKILL.md` and checks that templates and validators
-stay inside the repository. Adding the field changes pipeline identity. Keep the original checkout,
-graph and recorded resource bytes available to finish an existing run.
 Prepared visits seal the raw bytes at the resolved procedure path and return
 that path and digest in `action.skill`. A missing declared source is an error,
 even when a same-named discovery file exists. A retained Python configuration
@@ -336,9 +328,7 @@ conversion; initialize a new run when adopting changed configuration.
 
 Configuration and adapter changes are separate from installing the engine.
 Preserve project instructions and the adapter manifest, and follow the ownership
-rules when regenerating. Forward replay of historical development fixtures does
-not establish downgrade safety after new state writes. A package downgrade does
-not undo configuration or renderer changes.
+rules when regenerating.
 
 ## Run persistence
 
@@ -346,9 +336,7 @@ Run IDs use a UTC timestamp and eight lowercase hexadecimal characters, for
 example `20260922T142501Z-a1b2c3d4`. Only IDs matching that form may be used to
 address `.specromancy/runs/`.
 
-The `specromancy_engine.run_store` imports and compatibility aliases remain available,
-including the same exception classes re-exported from `run_errors`. Run and
-event schema versions remain 1. `RunStore` returns ordinary, defensively copied
+Run and event records use schema version 1. `RunStore` returns defensively copied
 dictionaries; record annotations neither construct defaults nor validate
 external data. Generation accepts injected clocks and zero-argument or sized
 random sources, and timestamp formatting remains UTC with microseconds and `Z`.
@@ -369,10 +357,7 @@ details `{"error_code": "corrupt-run", "run_id": "<run-id>"}`. The messages are
 `manifest status is invalid` and `visit identity or status is invalid`,
 respectively, subject to earlier validation failures. Manifest validation occurs
 before event reconciliation: malformed statuses leave `run.json` and
-`events.jsonl` unchanged even when the log is one revision behind. Version-1
-acceptance of numeric quirks, open approval dictionaries, and weak nested metadata
-is unchanged; the [compatibility decision matrix](../implementation-history/refactoring/14-persisted-data-diagnostics.md#nested-validation-decision-matrix)
-records the separately deferred hardening work.
+`events.jsonl` unchanged even when the log is one revision behind.
 
 ### Durable operations and visit preparation
 

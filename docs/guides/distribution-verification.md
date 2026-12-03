@@ -134,8 +134,8 @@ wheel there without a source-checkout import fallback or network installation.
 Each wheel gets its own fresh venv and exact-path `pip install --no-index
 --no-deps`. The runner uses `python -I -B`, clears inherited Python/Git/Pip
 configuration, disables user sites, and runs outside the producer checkout. It
-checks every imported module's installed origin, version agreement, missing
-legacy namespace, schemas, installed template hashes, and both CLI entry points before exposing only the
+checks every imported module's installed origin, version agreement,
+schemas, installed template hashes, and both CLI entry points before exposing only the
 copied test bundle to imports. The rebuilt wheel uses the **sdist's** example and
 installation guide in its consumer tests.
 
@@ -149,12 +149,10 @@ canonical input and generated output hashes.
 
 The copied suite covers explicit/discovered consumer roots, two-project
 isolation, custom pipeline completion, public API calls, immutable outputs,
-read-only enforcement, and adapter invocation. Original compatibility records
-are replayed without refreshing their expected bytes or hashes, including old
-approvals and exactly-once recovery. Adapter tests verify upgrades from original
-owned files, collision protection, and repeated generation with identical bytes.
-Installed CLI tests also cover registry redirects before TOML parsing, forged
-generator-v2 claims, and reconstruction after removing root instructions and
+read-only enforcement, and adapter invocation. The suite replays stored approvals and checks
+exactly-once recovery. Adapter tests verify collision protection and repeated
+generation with identical bytes. Installed CLI tests also cover registry
+redirects before TOML parsing and reconstruction after removing root instructions and
 shared skills. Wrapper tests execute the rendered CLI arguments and resolve
 procedure references from the canonical file. Live harness sessions require
 separate verification.

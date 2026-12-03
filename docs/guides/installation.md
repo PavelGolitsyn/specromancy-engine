@@ -44,9 +44,7 @@ in `pyproject.toml`; these are build dependencies, not engine runtime dependenci
 consumer. The consumer needs no engine source or editable install. The
 [distribution verification guide](distribution-verification.md) documents the
 repeatable wheel and sdist gates and links their executed evidence.
-Verify the wheel hash against its build evidence before installation. `bin/specromancy` and
-`adapters/generate.py` are producer-checkout conveniences; do not copy them or
-the engine source into each consumer project.
+Verify the wheel hash against its build evidence before installation.
 
 ## Install a local wheel
 
@@ -160,26 +158,6 @@ The package supplies the harness templates and generic orchestrator. The example
 selects Claude and OpenCode. Edit its `workflow/adapters.toml` for your project,
 or set `harnesses = []` for CLI-only use. Runs and pipeline configuration
 validation work without this file. Adapter generation and check require it.
-
-## Upgrade an existing consumer
-
-Finish unfinished runs with their original graph and recorded resource bytes,
-or keep the original checkout for those runs and migrate a separate checkout.
-Adding `skill_source` changes the graph hash. Replacing the old procedure with a
-wrapper changes the prepared visit's recorded skill hash.
-
-When upgrading from an all-target manifest, first save the desired harness list.
-Selecting all five preserves the previous output set. A smaller selection retires
-unchanged owned files that the project no longer needs.
-
-Before generation, move hand-written root instructions to
-`workflow/instructions.md` and phase procedures into `workflow/skills/`.
-Update relative references, add the source declarations, and bring referenced
-templates and validators inside `workflow/`. Preserve any custom instructions
-from the former generic launch skill in the authored workflow before relocating
-that file. Keep the previous adapter manifest. The generator validates it using
-its original ownership rules and reports conflicts at occupied unowned paths,
-even if their contents match. Review the resulting manifest and run check mode.
 
 ## Contributor environment
 

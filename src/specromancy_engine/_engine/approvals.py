@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from .engine_errors import EngineError
 from ..exit_codes import ExitCode
@@ -21,7 +21,7 @@ def build_approval_record(
     visit_number: int,
     reason: str,
     details: str | None,
-    kind: str = "transition",
+    kind: Literal["action", "transition"],
     artifact_sha256: str | None = None,
     pipeline_sha256: str,
     outcome: str | None = None,
@@ -54,7 +54,7 @@ def approval_integrity_errors(
     """Return stable mismatch labels for an approval's bound inputs."""
 
     errors: list[str] = []
-    if approval.get("kind") != "action" and approval.get("artifact_sha256") != artifact_sha256:
+    if approval["kind"] == "transition" and approval.get("artifact_sha256") != artifact_sha256:
         errors.append("artifact")
     if approval.get("pipeline_sha256") != pipeline_sha256:
         errors.append("pipeline")
@@ -97,7 +97,7 @@ def requested_state(
     current = current_visit(updated)
     assert current is not None
     current["status"] = "awaiting-approval"
-    if approval.get("kind") != "action":
+    if approval["kind"] == "transition":
         current["validation_checks"] = copy.deepcopy(validation_checks)
         current["mutation_result"] = copy.deepcopy(mutation_result)
         current["command_results"] = copy.deepcopy(command_results)

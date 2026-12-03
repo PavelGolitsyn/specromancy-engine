@@ -150,15 +150,15 @@ class RegistryTests(unittest.TestCase):
             load_adapter_registry(self.root)
         self.assertEqual(caught.exception.diagnostic_code, "unsafe-path")
 
-    def test_adapter_graph_precheck_reports_legacy_source_before_legacy_lookup(self) -> None:
+    def test_adapter_graph_requires_declared_skill_source(self) -> None:
         registry = load_adapter_registry(self.root)
         for registration in registry.pipelines:
             path = registration.path
             path.write_text(path.read_text().replace('skill_source = "workflow/skills/compose/SKILL.md"\n', ""))
         with self.assertRaises(PipelineConfigError) as caught:
             registry.load_adapter_pipelines(self.root)
-        self.assertEqual(caught.exception.diagnostic_code, "missing-skill-source")
-        self.assertIn("skill_source", caught.exception.details["remediation"])
+        self.assertEqual(caught.exception.diagnostic_code, "invalid-field-type")
+        self.assertEqual(caught.exception.details["field"], "skill_source")
 
     def test_adapter_bindings_span_graphs_and_reuse_registry_snapshot(self) -> None:
         fixture = MultiPipelineFixture()

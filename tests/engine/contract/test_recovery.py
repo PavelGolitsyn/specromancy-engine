@@ -26,7 +26,8 @@ class RecoveryContractTests(unittest.TestCase):
             skill.write_text(
                 "---\nname: compose\ndescription: Fixture.\n---\n", encoding="utf-8"
             )
-            pipeline_path = root / "workflow/pipeline.toml"
+            pipeline_path = root / "workflow/pipelines/recovery.toml"
+            pipeline_path.parent.mkdir()
             pipeline_path.write_text(
                 textwrap.dedent(
                     """

@@ -83,8 +83,7 @@ pause = true
 The source visit completes and the target visit is prepared atomically, but the
 run remains `paused` until `specromancy resume RUN_ID` releases it. Pauses are
 independent from approvals and are rejected on terminal transitions. Omitting
-`pause`, or setting it to `false`, preserves ordinary transition behavior and
-the canonical hash of an otherwise unchanged version-1 pipeline.
+`pause`, or setting it to `false`, has the same transition behavior and canonical hash.
 
 ## Skills and templates
 
@@ -116,30 +115,24 @@ optional `license` and `compatibility`. Optional `metadata` holds a flat mapping
 of string values indented two spaces. Quote values containing YAML punctuation
 such as a colon followed by a space.
 
-With `skill_source`, the procedure, template and validator files must all resolve
+The procedure, template and validator files must all resolve
 under the repository's actual `workflow/` directory. The directory itself must
 not be a symlink. Descendant links can target files elsewhere inside it. Use
 forward slashes and omit parent segments in `skill_source`. The CLI returns
 the canonical procedure in `action.skill` and checks its bytes on continuation.
 
-For an existing graph without `skill_source`, the runtime still loads
-`.agents/skills/<skill>/SKILL.md`. Adapter generation requires explicit declarations in every registered graph. Adding the field changes the graph hash. Finish an
-existing run with its original graph and procedure bytes, or retain its checkout
-and start new runs in a separate checkout.
-
 `output_template` is relative to the pipeline file. `../templates/result.md`
 can reference shared `workflow/templates/`; multiple graphs may use the same
 canonical skill or template.
 The `.agents/skills/specromancy-*` namespace holds generated launch skills and
-is not a phase-procedure customization surface. A Markdown validator can
-declare `required_headings` and `heading_occurrence`; a JSON validator may use
+is not a phase-procedure customization surface. For Markdown validation,
+`required_headings` and `heading_occurrence` are optional phase fields. A JSON validator may use
 the documented project-owned schema subset. Templates should contain every
 required heading exactly once and meaningful placeholder content that a valid
 artifact must replace.
 
-JSON validator `path` (or `schema`) resolves relative to the pipeline file and
-follows the same containment rule as the template. Legacy phases use the
-consumer root as their resource boundary. The
+JSON validator `path` resolves relative to the pipeline file and
+follows the same containment rule as the template. The
 `load_json_schema(path)` API still reads these project-owned files and rejects
 unsupported keywords. The four published engine schemas are a separate package
 resource contract, not artifact validators for that subset; see

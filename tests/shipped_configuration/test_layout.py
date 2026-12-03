@@ -20,10 +20,6 @@ class ShippedLayoutTests(unittest.TestCase):
     def test_engine_package_contains_no_customizable_workflow_files(self) -> None:
         engine = ROOT / "src" / "specromancy_engine"
         self.assertTrue((engine / "__init__.py").is_file())
-        self.assertFalse((ROOT / "specromancy").exists())
-        self.assertFalse((ROOT / "src" / "specromancy").exists())
-        self.assertFalse((ROOT / "src" / "__init__.py").exists())
-        self.assertFalse((engine / "pipeline.toml").exists())
         self.assertFalse((engine / "templates").exists())
         self.assertEqual(list(engine.glob("*.md")), [])
         self.assertEqual(list(engine.glob("*.toml")), [])

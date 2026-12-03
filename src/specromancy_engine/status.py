@@ -6,7 +6,7 @@ import shlex
 from typing import Any
 
 from ._config.config_models import PipelineConfig
-from ._runs.run_records import ApprovalRecord, RunRecord, VisitRecord, current_visit, latest_approval
+from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
 
 
 STATUS_SCHEMA_VERSION = 1
@@ -42,7 +42,7 @@ def build_status(
     *,
     warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    current = _current_visit(manifest)
+    current = current_visit(manifest)
     completed = [
         {
             "visit_id": visit["ordinal"],
@@ -83,7 +83,7 @@ def build_status(
 
 def next_command(manifest: RunRecord) -> list[str] | None:
     run_id = manifest["run_id"]
-    current = _current_visit(manifest)
+    current = current_visit(manifest)
     if manifest["status"] == "awaiting-agent" and current is not None:
         return ["specromancy", "phase", run_id, current["phase_id"]]
     if manifest["status"] == "active" and current is not None:
@@ -128,7 +128,3 @@ def render_status(status: dict[str, Any]) -> str:
     for warning in status["warnings"]:
         lines.append(f"Warning: {warning['message']}")
     return "\n".join(lines)
-
-
-def _current_visit(manifest: RunRecord) -> VisitRecord | None:
-    return current_visit(manifest)

@@ -56,12 +56,10 @@ class DistributionContractTests(unittest.TestCase):
         self.assertEqual(result["version"], self.version)
         self.assertEqual(set(result["runtime"]), set(verifier.inventory(ROOT)))
 
-    def test_missing_schema_and_old_namespace_are_clear_failures(self):
+    def test_missing_schema_is_rejected(self):
         schema = "specromancy_engine/schemas/run.schema.json"
         with self.assertRaisesRegex(verifier.VerificationError, "missing=.*run.schema.json"):
             verifier.inspect_wheel(self.wheel(omit={schema}), ROOT)
-        with self.assertRaisesRegex(verifier.VerificationError, "unexpected=.*specromancy/__init__.py"):
-            verifier.inspect_wheel(self.wheel(extra={"specromancy/__init__.py": b""}), ROOT)
 
     def test_release_templates_are_required_byte_for_byte_in_both_archives(self):
         launch = "specromancy_engine/resources/adapters/launch.md"
@@ -78,7 +76,7 @@ class DistributionContractTests(unittest.TestCase):
         for name in ("workflow/pipelines.toml", "workflow/adapters.toml", "tests/fixture.py", ".agents/skills/a/SKILL.md",
                      "AGENTS.md", "specromancy_engine/resources/adapters/producer-policy.md",
                      "bin/specromancy", "specromancy_engine/__pycache__/cli.pyc",
-                     "game-of-life/README.md", ".specromancy/runs/run.json"):
+                     ".specromancy/runs/run.json"):
             with self.subTest(name=name), self.assertRaisesRegex(verifier.VerificationError, "unexpected="):
                 verifier.inspect_wheel(self.wheel(extra={name: b"unexpected"}), ROOT)
 
@@ -165,7 +163,7 @@ class DistributionContractTests(unittest.TestCase):
             (self.root / name).mkdir()
             (self.root / name / "pyvenv.cfg").touch()
         names = ["custom-environment", ".venv311", "build", "dist", "old.egg-info", "old.dist-info",
-                 "workflow", ".agents", "docs", "tests", "adapters", "game-of-life"]
+                 "workflow", ".agents", "docs", "tests", "adapters"]
         ignored = ignore_development_outputs(str(self.root), names)
         self.assertEqual(ignored, set(names[:6]))
 

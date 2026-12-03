@@ -48,13 +48,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type"],
+          "required": ["type", "path"],
           "properties": {
-            "type": {"enum": ["markdown", "json", "file"]},
-            "required_headings": {"$ref": "#/$defs/stringList"},
-            "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
-            "path": {"type": "string", "minLength": 1},
-            "schema": {"type": "string", "minLength": 1}
+            "type": {"const": "json"},
+            "path": {"type": "string", "minLength": 1}
           }
         }
       ]
@@ -99,6 +96,7 @@
       "required": [
         "id",
         "skill",
+        "skill_source",
         "inputs",
         "output_name",
         "mutation",
@@ -122,19 +120,13 @@
         "output_template": {"type": "string", "minLength": 1},
         "mutation": {"enum": ["read-only", "repository-write", "allowlist"]},
         "allowlist": {"$ref": "#/$defs/stringList"},
-        "mutation_allowlist": {"$ref": "#/$defs/stringList"},
         "completion_criteria": {
           "allOf": [{"$ref": "#/$defs/stringList"}, {"minItems": 1}]
         },
         "validator": {"$ref": "#/$defs/validator"},
-        "validator_path": {"type": "string", "minLength": 1},
         "required_headings": {"$ref": "#/$defs/stringList"},
         "heading_occurrence": {"enum": ["exactly-once", "at-least-once"]},
         "commands": {
-          "type": "array",
-          "items": {"$ref": "#/$defs/command"}
-        },
-        "validation_commands": {
           "type": "array",
           "items": {"$ref": "#/$defs/command"}
         },

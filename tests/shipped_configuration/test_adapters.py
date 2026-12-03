@@ -26,7 +26,7 @@ class ShippedAdapterTests(unittest.TestCase):
 
     def test_adapter_entry_point_reports_no_checkout_drift(self) -> None:
         result = subprocess.run(
-            [sys.executable, str(ROOT / "adapters" / "generate.py"), "--check"],
+            [sys.executable, "-m", "specromancy_engine", "adapters", "generate", "--check"],
             cwd=ROOT / "docs" / "reference",
             check=False,
             capture_output=True,
@@ -38,18 +38,17 @@ class ShippedAdapterTests(unittest.TestCase):
     def test_manifest_covers_harnesses_and_matches_generated_bytes(self) -> None:
         targets = {entry["name"]: entry for entry in self.manifest["targets"]}
         config = tomllib.loads((ROOT / "workflow/adapters.toml").read_text())
-        self.assertEqual(config["harnesses"], sorted(HARNESS_MODES))
-        self.assertEqual(list(targets), config["harnesses"])
+        self.assertEqual(list(targets), sorted(config["harnesses"]))
         self.assertEqual(self.manifest["generator"]["version"], 4)
-        generated_by_target = {name: [] for name in HARNESS_MODES}
+        generated_by_target = {name: [] for name in targets}
         for entry in self.manifest["generated"]:
             for target in entry["targets"]:
                 generated_by_target[target].append(entry["path"])
             content = (ROOT / entry["path"]).read_bytes()
             self.assertEqual(entry["sha256"], sha256_bytes(content), entry["path"])
-        for name, mode in HARNESS_MODES.items():
+        for name in targets:
             with self.subTest(target=name):
-                self.assertEqual(targets[name]["mode"], mode)
+                self.assertEqual(targets[name]["mode"], HARNESS_MODES[name])
                 self.assertEqual(targets[name]["paths"], generated_by_target[name])
 
     def test_generated_files_have_provenance_and_no_embedded_checkout_data(self) -> None:
@@ -79,14 +78,7 @@ class ShippedAdapterTests(unittest.TestCase):
                 if path.name == "SKILL.md":
                     self.assertTrue(text.startswith("---\n# Generated"))
 
-    def test_wrappers_match_shipped_skills_and_supported_commands(self) -> None:
-        canonical = {
-            path.parent.name for path in (ROOT / ".agents" / "skills").glob("*/SKILL.md")
-        }
-        mirrored = {
-            path.parent.name for path in (ROOT / ".claude" / "skills").glob("*/SKILL.md")
-        }
-        self.assertEqual(mirrored, canonical)
+    def test_command_wrappers_use_supported_commands(self) -> None:
         wrappers = [
             ROOT / entry["path"]
             for entry in self.manifest["generated"]
@@ -104,21 +96,17 @@ class ShippedAdapterTests(unittest.TestCase):
     def test_every_registration_has_a_pipeline_launch_skill(self) -> None:
         registry = load_registry(ROOT)
         generated = {entry["path"] for entry in self.manifest["generated"]}
-        launch_paths = {
-            f".agents/skills/specromancy-{registration.id}/SKILL.md"
-            for registration in registry.pipelines
-        }
-        self.assertEqual({path for path in generated if path.startswith(".agents/skills/specromancy-")}, launch_paths)
-        targets = {entry["name"]: entry for entry in self.manifest["targets"]}
-        for name, mode in HARNESS_MODES.items():
-            if mode == "native":
-                self.assertEqual(set(targets[name]["discovery_paths"]), {p for p in generated if p.startswith(".agents/")})
-        for registration in registry.pipelines:
-            path = ROOT / f".agents/skills/specromancy-{registration.id}/SKILL.md"
-            with self.subTest(pipeline=registration.id):
-                text = path.read_text(encoding="utf-8")
-                self.assertIn(f"--pipeline {registration.id} --json", text)
-                self.assertIn("specromancy resume RUN_ID --json", text)
+        for target in self.manifest["targets"]:
+            directory = ".claude/skills" if target["name"] == "claude" else ".agents/skills"
+            launches = {f"{directory}/specromancy-{item.id}/SKILL.md" for item in registry.pipelines}
+            self.assertEqual({p for p in target["paths"] if p.startswith(f"{directory}/specromancy-")}, launches)
+            if target["mode"] == "native":
+                self.assertEqual(set(target["discovery_paths"]), {p for p in generated if p.startswith(".agents/")})
+            for item in registry.pipelines:
+                with self.subTest(harness=target["name"], pipeline=item.id):
+                    text = (ROOT / directory / f"specromancy-{item.id}/SKILL.md").read_text(encoding="utf-8")
+                    self.assertIn(f"--pipeline {item.id} --json", text)
+                    self.assertIn("specromancy resume RUN_ID --json", text)
 
 
 if __name__ == "__main__":

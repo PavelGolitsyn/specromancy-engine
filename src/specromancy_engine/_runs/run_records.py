@@ -1,18 +1,15 @@
 """Version-one dictionary vocabulary and side-effect-free record selectors.
 
 TypedDicts describe stored fields, not runtime validation or constructors with
-defaults. Open payloads stay open. Approval fields describe engine-produced
-records, but are optional because persisted approvals accept arbitrary objects
-(including extra keys). See run_validation for the actual acceptance boundary.
+defaults. Open payloads stay open. Persisted approvals require a kind.
+See run_validation for the actual acceptance boundary.
 
 Selectors borrow records from their argument; they neither copy nor mutate.
 RunStore remains responsible for defensive copies at its public boundaries.
 """
 
-from __future__ import annotations
-
 import re
-from typing import Any, TypedDict
+from typing import Any, Literal, Required, TypedDict
 
 from ..exit_codes import ExitCode
 from .run_errors import RunStoreError
@@ -22,10 +19,10 @@ RUN_SCHEMA_VERSION = 1
 EVENT_SCHEMA_VERSION = 1
 EVENT_TYPE_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RUN_STATUSES = frozenset(
-    {"active", "awaiting-agent", "awaiting-approval", "paused", "completed", "failed", "blocked"}
+    {"active", "awaiting-agent", "awaiting-approval", "paused", "completed", "blocked"}
 )
 VISIT_STATUSES = frozenset(
-    {"pending", "active", "awaiting-approval", "completed", "failed", "blocked"}
+    {"pending", "active", "awaiting-approval", "completed", "blocked"}
 )
 
 
@@ -54,7 +51,7 @@ class GitRecord(TypedDict):
 
 
 class ApprovalRecord(TypedDict, total=False):
-    kind: str
+    kind: Required[Literal["action", "transition"]]
     run_id: str
     phase_id: str
     visit_number: int

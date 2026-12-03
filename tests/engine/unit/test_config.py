@@ -12,7 +12,6 @@ from pathlib import Path
 from specromancy_engine.config import (
     PipelineConfigError,
     load_pipeline,
-    require_pipeline_hash,
 )
 from specromancy_engine.exit_codes import ExitCode
 from tests.engine.support import MultiPipelineFixture, write_workflow_skill
@@ -74,15 +73,16 @@ class PipelineFixture:
         skill = self.root / "workflow" / "skills" / "compose" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("---\nname: compose\ndescription: Test.\n---\n", encoding="utf-8")
-        templates = self.root / "workflow/config" / "templates"
+        templates = self.root / "workflow/templates"
         templates.mkdir(parents=True)
         (templates / "result.md").write_text("# Result\n", encoding="utf-8")
-        self.path = self.root / "workflow/config" / "pipeline.toml"
+        self.path = self.root / "workflow/pipelines/fixture.toml"
+        self.path.parent.mkdir()
 
     def close(self) -> None:
         self.temporary.cleanup()
 
-    def write(self, content: str, name: str = "pipeline.toml") -> Path:
+    def write(self, content: str, name: str = "fixture.toml") -> Path:
         path = self.path.with_name(name)
         path.write_text(content, encoding="utf-8")
         return path
@@ -113,7 +113,7 @@ class WorkflowSourceTests(unittest.TestCase):
         phase = schema["$defs"]["phase"]
         rule = phase["properties"]["skill_source"]
         self.assertEqual(rule["type"], "string")
-        self.assertNotIn("skill_source", phase["required"])
+        self.assertIn("skill_source", phase["required"])
         for spelling in (self.source, "./workflow//skills/./compose/SKILL.md"):
             with self.subTest(spelling=spelling):
                 self.assertRegex(spelling, rule["pattern"])
@@ -162,11 +162,11 @@ class WorkflowSourceTests(unittest.TestCase):
         outside_alias = outside.with_name("alias")
         outside_alias.symlink_to(self.skill)
         for ref in ("../../.opencode/generated", "../../.opencode/alias", "../link"):
-            for field in ("output_template", "validator_path"):
+            for field in ("output_template", "validator.path"):
                 with self.subTest(ref=ref, field=field):
-                    if field == "validator_path":
+                    if field == "validator.path":
                         graph = self.graph_text.replace('validator = "markdown"',
-                                                        f'validator = {{type = "json", schema = "{ref}"}}')
+                                                        f'validator = {{type = "json", path = "{ref}"}}')
                         graph = graph.replace('required_headings = ["Result"]', '')
                     else:
                         graph = self.graph_text.replace("../templates/shared.md", ref)
@@ -240,14 +240,14 @@ class ConfigTests(unittest.TestCase):
             pipeline.version = 2  # type: ignore[misc]
 
     def test_table_driven_valid_fixtures_include_unrelated_phase_names(self) -> None:
-        for name, expected in (
-            ("config-valid-minimal", ("compose",)),
-            ("config-valid-branch", ("inspect", "transform", "verify")),
-            ("config-valid-loop", ("transform", "verify")),
+        for name, graph, expected in (
+            ("config-valid-minimal", "minimal", ("compose",)),
+            ("config-valid-branch", "branch", ("inspect", "transform", "verify")),
+            ("config-valid-loop", "bounded-loop", ("transform", "verify")),
         ):
             with self.subTest(name=name):
                 fixture = FIXTURES / name
-                loaded = load_pipeline(fixture / "workflow/pipeline.toml", fixture)
+                loaded = load_pipeline(fixture / f"workflow/pipelines/{graph}.toml", fixture)
                 self.assertEqual(loaded.phase_ids, expected)
 
     def test_duplicate_phase_is_rejected(self) -> None:
@@ -337,11 +337,6 @@ class ConfigTests(unittest.TestCase):
         )
 
     def test_only_current_pipeline_schema_is_accepted(self) -> None:
-        legacy = PHASE.replace("transition_approval_conditions", "approval_conditions").replace(
-            "action_approval_conditions = []\n", ""
-        )
-        self.assert_error(document(legacy, schema_version="1"), "unsupported-schema-version")
-        self.assert_error(document(legacy), "unknown-field")
         self.assert_error(document(schema_version="1"), "unsupported-schema-version")
 
     def test_reserved_phase_id_is_rejected(self) -> None:
@@ -371,28 +366,14 @@ class ConfigTests(unittest.TestCase):
         )
         phase = PHASE.replace(
             'output_name = "{visit:03}-result.md"',
-            'output_name = "{visit:03}-result.md"\noutput_template = "templates/missing.md"',
+            'output_name = "{visit:03}-result.md"\noutput_template = "../templates/missing.md"',
         )
         self.assert_error(document(phase), "missing-file")
 
-    def test_legacy_skill_resolution_and_hash_do_not_depend_on_procedure_bytes(self) -> None:
-        legacy = self.fixture.root / ".agents/skills/compose/SKILL.md"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_bytes((self.fixture.root / "workflow/skills/compose/SKILL.md").read_bytes())
-        path = self.fixture.write(document().replace('skill_source = "workflow/skills/compose/SKILL.md"\n', ""))
-        first = load_pipeline(path)
-        skill = self.fixture.root / ".agents/skills/compose/SKILL.md"
-        self.assertEqual(first.phase("compose").skill_path, skill.resolve())
-        self.assertNotIn("skill_source", json.loads(first.canonical_json)["phases"][0])
-        skill.write_bytes(skill.read_bytes() + b"\nUpdated procedure.\n")
-        self.assertEqual(load_pipeline(path).canonical_json, first.canonical_json)
-        self.assertEqual(load_pipeline(path).config_hash, first.config_hash)
-        skill.unlink()
-        with self.assertRaises(PipelineConfigError) as caught:
-            load_pipeline(path)
-        self.assertEqual(caught.exception.diagnostic_code, "missing-file")
-        self.assertEqual(caught.exception.details["field"], "skill")
-        self.assertEqual(caught.exception.details["value"], ".agents/skills/compose/SKILL.md")
+    def test_skill_source_is_required(self) -> None:
+        content = document().replace('skill_source = "workflow/skills/compose/SKILL.md"\n', "")
+        error = self.assert_error(content, "invalid-field-type")
+        self.assertEqual(error.details["field"], "skill_source")
 
     def test_unsafe_template_and_output_paths_are_rejected(self) -> None:
         (self.fixture.root / "outside.md").write_text("# Safe parent\n", encoding="utf-8")
@@ -423,12 +404,12 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as outside:
             target = Path(outside) / "target.md"
             target.write_text("# Outside\n", encoding="utf-8")
-            link = self.fixture.root / "workflow/config" / "templates" / "link.md"
+            link = self.fixture.root / "workflow/templates" / "link.md"
             link.symlink_to(target)
             phase = PHASE.replace(
                 'output_name = "{visit:03}-result.md"',
                 'output_name = "{visit:03}-result.md"\n'
-                'output_template = "templates/link.md"',
+                'output_template = "../templates/link.md"',
             )
             self.assert_error(document(phase), "unsafe-path")
 
@@ -532,7 +513,7 @@ class ConfigTests(unittest.TestCase):
         )
         self.assertEqual(load_pipeline(first).config_hash, load_pipeline(reordered).config_hash)
 
-    def test_hash_changes_after_semantic_edit_and_drift_is_actionable(self) -> None:
+    def test_hash_changes_after_semantic_edit(self) -> None:
         first = load_pipeline(self.fixture.write(document(), "first.toml"))
         changed_phase = PHASE.replace(
             "Write the result.", "Write a reviewed result."
@@ -541,43 +522,47 @@ class ConfigTests(unittest.TestCase):
             self.fixture.write(document(changed_phase), "changed.toml")
         )
         self.assertNotEqual(first.config_hash, changed.config_hash)
-        with self.assertRaises(PipelineConfigError) as raised:
-            require_pipeline_hash(changed, first.config_hash)
-        self.assertEqual(raised.exception.diagnostic_code, "pipeline-hash-mismatch")
 
     def test_declared_and_resolved_paths_are_retained(self) -> None:
         phase = PHASE.replace(
             'output_name = "{visit:03}-result.md"',
-            'output_name = "{visit:03}-result.md"\noutput_template = "templates/result.md"',
+            'output_name = "{visit:03}-result.md"\noutput_template = "../templates/result.md"',
         )
         loaded = load_pipeline(self.fixture.write(document(phase)))
         configured = loaded.phase("compose")
-        self.assertEqual(configured.output_template, "templates/result.md")
+        self.assertEqual(configured.output_template, "../templates/result.md")
         self.assertEqual(
             configured.output_template_path,
-            (self.fixture.root / "workflow/config" / "templates" / "result.md").resolve(),
+            (self.fixture.root / "workflow/templates" / "result.md").resolve(),
         )
 
+    def test_validator_table_requires_json_and_a_schema_path(self) -> None:
+        for value, code, field in (
+            ('{type = "markdown"}', "invalid-validator-rule", "validator.type"),
+            ('{type = "file"}', "invalid-validator-rule", "validator.type"),
+            ('{type = "json"}', "invalid-field-type", "validator.path"),
+        ):
+            with self.subTest(value=value):
+                phase = PHASE.replace('validator = "file"', f"validator = {value}")
+                self.assertEqual(self.assert_error(document(phase), code).details["field"], field)
+
     def test_unsupported_json_schema_keyword_is_rejected_at_load(self) -> None:
-        schema = self.fixture.root / "workflow/config" / "result.schema.json"
+        schema = self.fixture.path.with_name("result.schema.json")
         schema.write_text('{"type":"string","minLength":1}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',
-            'validator = { type = "json", schema = "result.schema.json" }',
+            'validator = { type = "json", path = "result.schema.json" }',
         )
         self.assert_error(document(phase), "unsupported-json-schema")
 
-    def test_root_alias_discovery_and_failure_precedence_are_preserved(self) -> None:
+    def test_discovered_and_explicit_repository_roots(self) -> None:
         path = self.fixture.write(document())
         root = self.fixture.root
         expected = load_pipeline(path)
         self.assertEqual(load_pipeline(path, root), expected)
-        self.assertEqual(load_pipeline(path, root=root), expected)
-        with self.assertRaisesRegex(TypeError, "pass repository_root or root, not both"):
-            load_pipeline(path, root, root=root)
         missing = path.with_name("missing.toml")
         with self.assertRaises(PipelineConfigError) as raised:
-            load_pipeline(missing, root, root=root)
+            load_pipeline(missing, root)
         self.assertEqual(raised.exception.diagnostic_code, "pipeline-not-found")
         with self.assertRaises(PipelineConfigError) as raised:
             load_pipeline(path, missing)
@@ -591,7 +576,7 @@ class ConfigTests(unittest.TestCase):
             load_pipeline(path)
         self.assertEqual(raised.exception.diagnostic_code, "repository-root-not-found")
         self.assertNotIn("value", raised.exception.details)
-        self.assertEqual(load_pipeline(path, root=root), expected)
+        self.assertEqual(load_pipeline(path, repository_root=root), expected)
 
     def test_missing_diagnostic_values_remain_distinct_from_explicit_null(self) -> None:
         options = {"path": self.fixture.path, "remediation": "Correct the value."}
@@ -637,7 +622,7 @@ class ConfigTests(unittest.TestCase):
         schema.write_text('{"type":"string"}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',
-            'validator = { type = "json", schema = "../shared.schema.json" }',
+            'validator = { type = "json", path = "../shared.schema.json" }',
         )
         path = self.fixture.write(document(phase))
         first = load_pipeline(path)
@@ -650,7 +635,7 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(PipelineConfigError) as raised:
             load_pipeline(path)
         self.assertEqual(raised.exception.diagnostic_code, "unsupported-json-schema")
-        self.assertEqual(raised.exception.details["field"], "validator_path")
+        self.assertEqual(raised.exception.details["field"], "validator.path")
         self.assertEqual(raised.exception.details["value"], "../shared.schema.json")
         with tempfile.TemporaryDirectory() as outside:
             external = Path(outside) / "schema.json"

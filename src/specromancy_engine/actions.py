@@ -72,7 +72,7 @@ def build_action_packet(
                     "timeout_seconds": command.timeout_seconds,
                     "required": command.required,
                 }
-                for command in phase.validation_commands
+                for command in phase.commands
             ],
         },
         "action_approval_conditions": list(phase.action_approval_conditions),
