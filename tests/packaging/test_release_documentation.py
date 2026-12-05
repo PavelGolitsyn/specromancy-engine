@@ -184,6 +184,17 @@ class ReleaseDocumentationTests(unittest.TestCase):
         self.assertEqual(response["details"]["error_code"], "mutation-policy-violation")
         self.assertEqual(self.store.load(action["run_id"])["status"], "active")
 
+    def test_block_details_preserve_unicode_line_separators(self) -> None:
+        run_id = self.start_draft()["run_id"]
+        details = "Missing changes\u2028Add versions\u2029List fixes\u0085Include upgrade steps"
+        self.command("block", run_id, "--reason", "insufficient-change-data",
+                     "--details", details, expected=9)
+        status = self.command("status", run_id)["status"]
+        self.assertEqual(status["status"], "blocked")
+        self.assertEqual(status["block"]["details"], details)
+        self.assertEqual(self.store.read_events(run_id)[-1]["payload"]["details"], details)
+        self.command("resume", run_id, expected=9)
+
     def test_review_can_block_and_preserves_sealed_draft(self) -> None:
         action = self.start_draft()
         self.write_draft(action)

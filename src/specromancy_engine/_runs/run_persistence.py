@@ -143,7 +143,8 @@ class RunPersistence:
     def _read_events(self, directory: Path, run_id: str) -> list[EventRecord]:
         path = directory / "events.jsonl"
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            with path.open(encoding="utf-8", newline="\n") as stream:
+                lines = [line.removesuffix("\n") for line in stream]
         except (OSError, UnicodeError) as exc:
             raise RunCorruptionError(
                 "run event log is missing or unreadable",
