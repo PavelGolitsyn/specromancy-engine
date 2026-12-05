@@ -41,6 +41,7 @@ class TransitionConfig:
 class PhaseConfig:
     id: str
     skill: str
+    skill_source: str
     skill_path: Path
     inputs: tuple[str, ...]
     output_name: str
@@ -51,16 +52,11 @@ class PhaseConfig:
     completion_criteria: tuple[str, ...]
     validator: ValidatorConfig
     commands: tuple[ValidationCommand, ...]
-    approval_conditions: tuple[str, ...]
+    transition_approval_conditions: tuple[str, ...]
+    action_approval_conditions: tuple[str, ...]
     stop_conditions: tuple[str, ...]
     transitions: tuple[TransitionConfig, ...]
     max_visits: int | None = None
-
-    @property
-    def validation_commands(self) -> tuple[ValidationCommand, ...]:
-        """Descriptive alias used by action-packet code in later stages."""
-
-        return self.commands
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,9 +85,3 @@ class PipelineConfig:
     @property
     def phase_ids(self) -> tuple[str, ...]:
         return tuple(phase.id for phase in self.phases)
-
-    @property
-    def hash(self) -> str:
-        """Compatibility-friendly shorthand for the canonical config hash."""
-
-        return self.config_hash

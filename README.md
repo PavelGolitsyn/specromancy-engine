@@ -49,10 +49,9 @@ use its exact output path, skill, mutation policy, and final validation command.
 Runtime data is written only under ignored `.specromancy/runs/` storage.
 
 The `specromancy-engine` package provides the `specromancy` console
-command and `python -m specromancy_engine`. The checkout wrappers
-`bin/specromancy` and `adapters/generate.py` also work without installation as
-producer-checkout conveniences. Consumers install the dependency; they do not
-copy engine source or launchers into their projects.
+command and `python -m specromancy_engine`. The checkout launcher
+`bin/specromancy` also works without installation. Consumer projects use the
+installed package.
 Python consumers import `specromancy_engine`. Run and event formats use schema
 version 1. See the [public contracts][contracts] for supported
 interfaces, persistence, and ownership rules.
@@ -65,11 +64,10 @@ Adapters generate a `specromancy-<id>` launch skill for each registration.
 The editable graphs and shared artifact templates live in [`workflow/`][workflow-directory].
 These top-level resources configure this repository's own development workflow;
 they are not automatically installed consumer defaults.
-Phase procedures live in [`.agents/skills/`][skills-directory] for native harness
-discovery, and repository-wide agent constraints live in [`AGENTS.md`][agent-instructions].
-The Python package under `src/specromancy_engine/` is the generic engine, not a workflow
-customization surface. Start with the
-[`workflow/README.md`][workflow-guide] customization map.
+Author phase procedures in [`workflow/skills/`][skills-directory] and repository
+constraints in [`workflow/instructions.md`][agent-instructions]. Choose your harnesses in `workflow/adapters.toml`, then run
+`specromancy adapters generate` to create their discovery files.
+See the [workflow customization map][workflow-guide] for the authoring layout.
 
 ## Documentation
 
@@ -93,8 +91,8 @@ the complete limitations and safety boundary.
 [consumer-example]: examples/release-documentation/README.md
 [contracts]: docs/reference/contracts.md
 [workflow-directory]: workflow/
-[skills-directory]: .agents/skills/
-[agent-instructions]: AGENTS.md
+[skills-directory]: workflow/skills/
+[agent-instructions]: workflow/instructions.md
 [workflow-guide]: workflow/README.md
 [documentation]: docs/README.md
 [distribution-verification]: docs/guides/distribution-verification.md

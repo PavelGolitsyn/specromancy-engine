@@ -18,8 +18,8 @@ their designated run outputs, which are sealed on completion.
 
 | Concern | Authoritative source |
 | --- | --- |
-| Always-on repository constraints | `AGENTS.md` |
-| Phase procedure | `.agents/skills/<skill>/SKILL.md` |
+| Always-on repository constraints | `workflow/instructions.md` |
+| Phase procedure | `workflow/skills/<skill>/SKILL.md` |
 | Pipeline registrations | `workflow/pipelines.toml` |
 | Graph, policies, gates, and validators | `workflow/pipelines/<id>.toml` |
 | State transitions and persistence | `src/specromancy_engine/` Python package |
@@ -27,11 +27,8 @@ their designated run outputs, which are sealed on completion.
 | Audit history | `.specromancy/runs/<run-id>/events.jsonl` |
 | Harness discovery surfaces | generated adapters recorded in `adapters/manifest.json` |
 
-The editable workflow surface is intentionally outside the Python package:
-start in `workflow/` for the graph and templates, then use `.agents/skills/`
-for phase procedures or `AGENTS.md` for always-on constraints. Files under
-`src/specromancy_engine/` implement the generic runtime and are not changed to add,
-remove, reorder, or tune phases.
+A consumer edits repository policy, graphs, templates and phase procedures under
+`workflow/`. The installed package supplies the generic runtime and harness templates.
 
 The engine is generic. Phase identifiers such as the configured pipeline's names
 belong only in configuration, skills, templates, tests, and examples.
@@ -40,8 +37,8 @@ The CLI loads the mandatory registry and requires a registered ID for init.
 Existing runs resolve their graph from persisted provenance, so unrelated graphs
 and registry ordering do not change their execution. Graph loading, transitions
 and run storage remain generic. Adapter generation validates every registered
-graph and projects each registration into a launch skill delegating to the
-canonical orchestrator.
+graph and projects each registration into a launch skill embedding the
+packaged orchestrator.
 
 ## Runtime dependency map
 
@@ -92,7 +89,7 @@ it never imports or receives an `Engine`. The validation callback retains
 expected rejection. Successful evidence is committed with the request or
 transition. Both callbacks resolve their engine seams at the original call sites,
 so later instance hooks and `engine.utc_now` patches remain effective. Store time
-is independent. Existing Engine approval methods remain compatibility delegates.
+is independent.
 Approval decisions return detached state plus an optional event and explicit
 request/grant/completion disposition. `RunStore.decide_approval` loads, resolves
 the full observed binding, and commits under one lock through the existing
@@ -118,9 +115,7 @@ response. A request after a saved grant retains its existing two validation pass
 `cli_commands` supplies explicit descriptions shared by parser construction and
 adapter metadata. `pipeline_selection` implements registered initialization and
 persisted-run selection; `cli` retains parsing, dispatch, stream routing, and
-formatting. Existing public facades, exception identities, and compatibility
-aliases remain available. The extracted modules are internal implementation
-details, not new public APIs.
+formatting.
 
 ## Configuration dependencies
 
@@ -145,21 +140,18 @@ The loader owns TOML/root loading, repository discovery, pipeline assembly, and
 graph validation orchestration. `config_fields.FieldContext` carries the source
 path and repository root, emits diagnostics, checks scalar/list values and unknown
 keys, and resolves existing resource paths with repository containment checks.
-Shared resources may use parent traversal within the repository; registry path
-rules remain separate. `config_phase_parser` consumes that context explicitly for
+Graph-relative templates and validators may use parent segments within `workflow/`.
+`config_phase_parser` consumes that context explicitly for
 phase, validator, command, transition, input, and output-pattern parsing. Validator
 parsing reads schema files through `schema_validation` in the existing check order.
 
-`_Loader` retains its field methods through `FieldContext` inheritance and its
-phase-parser methods through delegates. Existing helpers/constants remain
-re-exported through the loader and public facade. Field parsing does not import
+Field parsing does not import
 phase parsing; neither parsing module imports the loader, facade, CLI, engine,
 or run storage. Graph analysis remains in `graph`, with diagnostic callbacks
 supplied by the loader. Models, diagnostics, canonical serialization,
 and schema validation do not import the loader or public facade. Artifact
-validation owns artifact reads, Markdown/file checks, and `ValidationFailure`;
-it delegates JSON schema algorithms to `schema_validation` and re-exports the
-existing schema helpers and `SchemaDefinitionError`.
+validation owns artifact reads, Markdown/file checks, and `ValidationFailure`.
+It delegates JSON schema checks to `schema_validation`.
 
 `config_serialization` preserves the canonical pipeline document and its exact
 JSON encoding, including ASCII escaping, transition sorting, and omission of
@@ -214,8 +206,8 @@ run and command contract portable and testable.
 
 ## Persistence and provenance
 
-`run_store` remains the compatibility entry point for `RunStore`, identity
-helpers, constants, exceptions, and aliases. Internally, `run_records` defines
+`run_store` exposes `RunStore`, identity helpers, constants, and exceptions.
+`run_records` defines
 dictionary annotations and pure selectors, `run_identity` owns injected
 clock/random helpers, `run_errors` defines shared exceptions, and
 `run_validation` checks persisted fields without filesystem mutation or
@@ -288,9 +280,10 @@ verification. Creation and first-visit preparation are separate commits, so
 interrupted initialization can leave a partial run; no automatic cleanup occurs.
 
 Request and completed output artifacts are hash-bound. Visits also record the
-hashes of their skill and template. Approval binds the run, visit, selected
-outcome, pipeline hash, and artifact hash; changing the artifact or pipeline
-makes the approval stale.
+hashes of their skill and template. Action approval binds the proposed details to
+the run, visit, phase, reason, and pipeline hash. Grant or decline returns the same visit to active. Transition
+approval additionally binds the selected outcome and artifact hash, and has a
+separate recoverable advancement step.
 
 ## Transition and mutation safety
 
@@ -305,13 +298,11 @@ bounded, secret-redacted summaries are recorded in the manifest.
 
 ## Canonical and generated content
 
-`AGENTS.md`, `workflow/pipelines.toml`, `workflow/pipelines/`, canonical
-`.agents/skills/` procedures and `workflow/templates/` are editable sources.
-Generated `.agents/skills/specromancy-*/` are manifest-owned launch skills,
-excluded from canonical source hashing. Claude Code, Copilot, and OpenCode
-adapters are deterministic projections. Codex and Hermes consume canonical
-files directly and discover generated per-pipeline launch skills natively. Generated files contain provenance and invocation glue only;
-they contain no phase graph, approval policy, or unique workflow procedure.
+The consumer owns `workflow/adapters.toml`, `workflow/instructions.md`, the registry, registered graphs,
+and declared procedures and dependencies under `workflow/`. The generator owns
+the selected harness files listed in its manifest, including root `AGENTS.md` when required. Codex and Hermes
+discover the same generated phase wrappers and launch skills. Each phase wrapper
+loads its declared workflow file. Each launch embeds generic release orchestration.
 
 `adapter_sources` captures validated graphs, canonical text, dependency bytes,
 and command metadata for one invocation. `adapter_rendering` consumes that capture
@@ -334,7 +325,7 @@ Approval locking covers request, grant, and invalidation decisions. It does not
 make validation and sealing atomic with external artifact or repository edits,
 nor establish general command-level concurrency safety. Duplicate continuations
 may execute validation commands more than once. Interrupted initialization and
-weakly accepted version-1 nested records also retain their existing limitations.
+open nested record fields also retain their existing limitations.
 The [follow-on integration record](../implementation-history/refactoring/15-follow-on-integration.md)
 links the two intentional corrections to tests and defines the evidence and
 decisions required before these deferred areas can be changed.

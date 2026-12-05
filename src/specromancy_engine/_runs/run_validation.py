@@ -1,9 +1,4 @@
-"""Pure checks for persisted dictionaries, preserving version-one acceptance.
-
-Annotations are not validators. These checks intentionally retain the legacy
-weak nested-field checks; see docs/implementation-history/refactoring/03-persisted-records.md. Event
-sequence/revision continuity and manifest hashes remain store responsibilities.
-"""
+"""Validate persisted run manifests and audit events."""
 
 from __future__ import annotations
 
@@ -89,6 +84,8 @@ def validate_manifest(value: dict[str, Any], run_id: str) -> None:
         isinstance(item, dict) for item in value["approvals"]
     ):
         invalid_manifest(run_id, "approvals must be an ordered object list")
+    if any(item.get("kind") not in ("action", "transition") for item in value["approvals"]):
+        invalid_manifest(run_id, "approval kind is invalid")
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError) as exc:

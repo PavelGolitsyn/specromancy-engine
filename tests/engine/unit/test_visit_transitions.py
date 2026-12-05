@@ -22,7 +22,7 @@ def visit(status="pending", *, ordinal=1, phase="compose"):
         phase_id=phase, ordinal=ordinal, attempt=ordinal, status="pending",
         inputs=[{"reference": "request", "path": "artifacts/request.md", "sha256": HASH}],
         output_path=f"artifacts/{ordinal}.md", mutation_policy="read-only",
-        mutation_baseline=None, skill={"path": "skills/compose.md", "sha256": HASH},
+        mutation_baseline=None, skill={"path": "workflow/skill.md", "sha256": HASH},
         template=None, started_at=None,
     )
     value["status"] = status
@@ -39,7 +39,7 @@ def visit(status="pending", *, ordinal=1, phase="compose"):
 def manifest(status="pending", *, run_status="active"):
     value = {
         "schema_version": 1, "revision": 7, "run_id": "20260925T120000Z-01020304",
-        "pipeline": {"id": "fixture", "version": 1, "path": "pipeline.toml", "sha256": HASH},
+        "pipeline": {"id": "fixture", "version": 1, "path": "workflow/pipelines/fixture.toml", "sha256": HASH},
         "status": run_status, "current_visit": 1,
         "request": {"path": "artifacts/request.md", "sha256": HASH},
         "git": {"base": None, "head": None}, "created_at": STAMP, "updated_at": STAMP,
@@ -52,25 +52,26 @@ def manifest(status="pending", *, run_status="active"):
 
 def pipeline(*, max_visits=None, max_traversals=None):
     phase = PhaseConfig(
-        id="compose", skill="compose", skill_path=Path("/unused/skill.md"),
+        id="compose", skill="compose", skill_source="workflow/skill.md",
+        skill_path=Path("/unused/workflow/skill.md"),
         inputs=("request",), output_name="output.md", output_template=None,
         output_template_path=None, mutation="read-only", allowlist=(),
         completion_criteria=("Write.",), validator=ValidatorConfig("file"),
-        commands=(), approval_conditions=(), stop_conditions=(),
+        commands=(), transition_approval_conditions=(), action_approval_conditions=(), stop_conditions=(),
         transitions=(TransitionConfig("again", "compose", max_traversals),),
         max_visits=max_visits,
     )
     return PipelineConfig(
-        schema_version=1, id="fixture", version=1, start="compose",
+        schema_version=2, id="fixture", version=1, start="compose",
         terminal_outcomes=("done",), artifact_pattern="artifacts/{visit}.md",
-        allow_non_git=True, phases=(phase,), path=Path("/unused/pipeline.toml"),
+        allow_non_git=True, phases=(phase,), path=Path("/unused/workflow/pipelines/fixture.toml"),
         repository_root=Path("/unused"), canonical_json="{}", config_hash=HASH,
     )
 
 
 class VisitDecisionTests(unittest.TestCase):
     def test_activation_table_and_paused_guard_priority(self):
-        for status in ("pending", "active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             for paused in (False, True):
                 with self.subTest(status=status, paused=paused):
                     source = manifest(status, run_status="paused" if paused else "active")
@@ -88,7 +89,7 @@ class VisitDecisionTests(unittest.TestCase):
                     self.assertEqual(source, before)
 
     def test_completion_and_transition_have_different_guards(self):
-        for status in ("pending", "active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             with self.subTest(status=status):
                 source = manifest(status)
                 if status == "completed":
@@ -178,7 +179,7 @@ class VisitDecisionTests(unittest.TestCase):
         self.assertEqual(source, manifest("awaiting-approval"))
 
     def test_resume_table_releases_only_a_pending_checkpoint(self):
-        for status in ("active", "awaiting-agent", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("active", "awaiting-agent", "awaiting-approval", "completed", "blocked"):
             source = manifest(run_status=status)
             result = decisions.resume_paused(source)
             self.assertIsNone(result.event_type)
@@ -188,7 +189,7 @@ class VisitDecisionTests(unittest.TestCase):
         self.assertEqual(result.manifest["status"], "awaiting-agent")
         self.assertEqual(result.manifest["visits"], source["visits"])
         self.assertIsNone(decisions.resume_paused(result.manifest).event_type)
-        for status in ("active", "awaiting-approval", "completed", "blocked", "failed"):
+        for status in ("active", "awaiting-approval", "completed", "blocked"):
             with self.assertRaises(RunCorruptionError):
                 decisions.resume_paused(manifest(status, run_status="paused"))
         source["current_visit"] = None

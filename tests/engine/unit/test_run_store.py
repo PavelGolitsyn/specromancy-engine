@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import tempfile
 import textwrap
@@ -9,24 +10,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from specromancy_engine.artifacts import ArtifactError, resolve_input_reference
-from specromancy_engine.config import load_pipeline
+from specromancy_engine.config import PipelineConfigError, load_pipeline
 from specromancy_engine.hashing import sha256_json
 from specromancy_engine.locking import LockHeldError
 from specromancy_engine.run_store import (
     RunCorruptionError,
     RunStore,
     generate_run_id,
-    is_valid_run_id,
     validate_run_id,
 )
 from specromancy_engine._runs.visit_preparation import collect_resources
+from tests.engine.support import write_workflow_skill
 
 
 RUN_ID = "20260925T120000Z-01020304"
 
 
 PIPELINE = """
-schema_version = 1
+schema_version = 2
 id = "fixture"
 version = 1
 start = "compose"
@@ -36,12 +37,14 @@ artifact_pattern = "artifacts/{visit:03}-{phase}.md"
 [[phases]]
 id = "compose"
 skill = "compose"
+skill_source = "workflow/skills/compose/SKILL.md"
 inputs = ["request"]
 output_name = "{visit:03}-result.md"
 mutation = "read-only"
 completion_criteria = ["Write a result."]
 validator = "file"
-approval_conditions = []
+transition_approval_conditions = []
+action_approval_conditions = []
 stop_conditions = []
 max_visits = 2
 
@@ -55,13 +58,14 @@ class StoreFixture:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         (self.root / ".git").mkdir()
-        skill = self.root / ".agents" / "skills" / "compose" / "SKILL.md"
+        skill = self.root / "workflow" / "skills" / "compose" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text(
             "---\nname: compose\ndescription: Test skill.\n---\n",
             encoding="utf-8",
         )
-        self.pipeline_path = self.root / "pipeline.toml"
+        self.pipeline_path = self.root / "workflow/pipelines/fixture.toml"
+        self.pipeline_path.parent.mkdir()
         self.pipeline_path.write_text(textwrap.dedent(PIPELINE), encoding="utf-8")
         self.pipeline = load_pipeline(self.pipeline_path, self.root)
 
@@ -76,7 +80,7 @@ class RunIdTests(unittest.TestCase):
             random_source=lambda count: bytes.fromhex("a1b2c3d4"),
         )
         self.assertEqual(run_id, "20260925T143001Z-a1b2c3d4")
-        self.assertTrue(is_valid_run_id(run_id))
+        self.assertEqual(validate_run_id(run_id), run_id)
         without_argument = generate_run_id(
             clock=lambda: datetime(2026, 9, 25, 14, 30, 1, tzinfo=timezone.utc),
             random_source=lambda: "01020304",
@@ -168,6 +172,40 @@ class RunStoreTests(unittest.TestCase):
                 RunStore(self.fixture.root).load(RUN_ID)
         self.assertIn("remove the lock file manually", raised.exception.details["remediation"])
 
+    def test_prepared_visit_seals_raw_workflow_source_bytes(self) -> None:
+        skill = write_workflow_skill(self.fixture.root)
+        raw = skill.read_bytes().replace(b"\n", b"\r\n")
+        skill.write_bytes(raw)
+        source = skill.relative_to(self.fixture.root).as_posix()
+        self.create()
+        expected = {"path": source, "sha256": hashlib.sha256(raw).hexdigest()}
+        visit = self.store.prepare_visit(RUN_ID, self.fixture.pipeline, "compose")
+        self.assertEqual(visit["skill"], expected)
+        self.assertEqual(self.store.load(RUN_ID)["visits"][0]["skill"], expected)
+
+    def test_retained_graph_rechecks_source_boundary_before_store_writes(self) -> None:
+        skill = write_workflow_skill(self.fixture.root)
+        original = skill.read_bytes()
+        wrapper = self.fixture.root / ".agents/skills/compose/SKILL.md"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_bytes(original)
+        skill.unlink()
+        skill.symlink_to(wrapper)
+        with self.assertRaises(PipelineConfigError) as caught:
+            self.create()
+        self.assertEqual(caught.exception.diagnostic_code, "unsafe-path")
+        self.assertFalse(self.store.runs_root.exists())
+        skill.unlink()
+        skill.write_bytes(original)
+        manifest = self.create()
+        events = self.store.read_events(RUN_ID)
+        skill.unlink()
+        skill.symlink_to(wrapper)
+        with self.assertRaises(PipelineConfigError):
+            self.store.prepare_visit(RUN_ID, self.fixture.pipeline, "compose")
+        self.assertEqual(self.store.load(RUN_ID), manifest)
+        self.assertEqual(self.store.read_events(RUN_ID), events)
+
     def test_resource_collection_borrows_state_and_returns_detached_inputs(self) -> None:
         manifest = self.create()
         before = copy.deepcopy(manifest)
@@ -258,10 +296,10 @@ class RunStoreTests(unittest.TestCase):
 
     def test_valid_but_unaudited_manifest_edit_is_detected_as_corruption(self) -> None:
         manifest = self.create()
-        manifest["status"] = "failed"
+        manifest["git"]["head"] = "0" * 40
         path = self.store.run_directory(RUN_ID) / "run.json"
         path.write_text(json.dumps(manifest), encoding="utf-8")
-        with self.assertRaises(RunCorruptionError):
+        with self.assertRaisesRegex(RunCorruptionError, "manifest and event log disagree"):
             self.store.load(RUN_ID)
 
     def test_path_escaping_manifest_reference_is_corruption(self) -> None:

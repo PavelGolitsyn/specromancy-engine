@@ -14,10 +14,6 @@ from tests.engine.contract.source_scan import runtime_sources
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW_FIXTURE = ROOT / "tests" / "engine" / "fixtures" / "example-pipeline"
-# Rendering harness commands may use vendor vocabulary. This exact-file
-# exclusion does not exempt future extracted modules or any subprocess/import
-# checks. Adapter policy separation is checked by test_adapter_drift.
-HARNESS_BOUNDARIES = {Path("adapters.py")}
 EXAMPLE_PHASES = ("research", "plan", "implement", "review")
 
 
@@ -44,7 +40,7 @@ assert not unexpected, unexpected
             "_runs.run_persistence", "_runs.visit_transitions", "_runs.visit_preparation",
             "_engine.engine_errors", "_engine.provenance", "_engine.validation_service", "_engine.responses",
             "_engine.approvals", "_engine.command_decisions", "_engine.approval_service",
-            "_cli.cli_commands", "_adapters.adapter_contracts", "_adapters.adapter_sources",
+            "_cli.cli_commands", "_adapters.adapter_config", "_adapters.adapter_contracts", "_adapters.adapter_sources",
             "_adapters.adapter_rendering", "_adapters.adapter_ownership",
         )
         qualified = {path.rsplit(".", 1)[-1]: path for path in module_paths}
@@ -89,8 +85,6 @@ assert not unexpected, unexpected
         )
         for path in runtime_sources(ROOT / "src" / "specromancy_engine"):
             relative = path.relative_to(ROOT / "src" / "specromancy_engine")
-            if relative in HARNESS_BOUNDARIES:
-                continue
             with self.subTest(path=relative):
                 self.assertIsNone(pattern.search(path.read_text(encoding="utf-8")))
 
@@ -125,7 +119,7 @@ assert not unexpected, unexpected
             "tools",
         }
         for path in sorted(
-            (WORKFLOW_FIXTURE / ".agents" / "skills").glob("*/SKILL.md")
+            (WORKFLOW_FIXTURE / "workflow" / "skills").glob("*/SKILL.md")
         ):
             lines = path.read_text(encoding="utf-8").splitlines()
             closing = lines.index("---", 1)
@@ -139,7 +133,7 @@ assert not unexpected, unexpected
 
     def test_instructions_never_direct_agents_to_edit_runtime_state(self) -> None:
         paths = [
-            *sorted((WORKFLOW_FIXTURE / ".agents" / "skills").glob("*/SKILL.md")),
+            *sorted((WORKFLOW_FIXTURE / "workflow" / "skills").glob("*/SKILL.md")),
             *sorted((ROOT / "docs" / "reference").glob("*.md")),
             *sorted((ROOT / "docs" / "guides").glob("*.md")),
         ]
@@ -183,13 +177,12 @@ assert not unexpected, unexpected
 
     def test_every_pipeline_fixture_has_only_bounded_cycles(self) -> None:
         paths = sorted(
-            (ROOT / "tests" / "engine" / "fixtures").glob("**/*.toml")
+            (ROOT / "tests" / "engine" / "fixtures").glob("**/workflow/pipelines/**/*.toml")
         )
         for path in paths:
-            if path.name == "pipelines.toml":
-                continue
             with self.subTest(path=path.relative_to(ROOT)):
-                pipeline = load_pipeline(path, path.parents[2] if path.parent.name == "pipelines" else path.parent)
+                workflow = next(parent for parent in path.parents if parent.name == "workflow")
+                pipeline = load_pipeline(path, workflow.parent)
                 self.assertTrue(pipeline.phase_ids)
 
 

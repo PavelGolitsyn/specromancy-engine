@@ -13,30 +13,22 @@ from typing import Any
 from .artifacts import (
     ArtifactError,
     artifact_record,
-    render_output_path,
-    resolve_input_reference,
     verify_manifest_artifacts,
     write_artifact_atomic,
 )
 from ._config.config_models import PipelineConfig
+from ._config.skill_sources import check_workflow_paths
 from .exit_codes import ExitCode
-from .hashing import (
-    relative_path,
-    resolve_relative_path,
-    sha256_file,
-)
+from .hashing import relative_path
 from .locking import RunLock
 from ._runs.run_persistence import RunPersistence
 from ._engine import approvals
-from ._runs import run_validation, visit_preparation, visit_transitions
+from ._runs import visit_preparation, visit_transitions
 from ._runs.run_errors import RunCorruptionError, RunNotFoundError, RunStoreError
-from ._runs.run_identity import (
-    RUN_ID_PATTERN, format_timestamp, generate_run_id, is_valid_run_id,
-    utc_now, validate_run_id,
-)
+from ._runs.run_identity import format_timestamp, generate_run_id, validate_run_id, utc_now
 from ._runs.run_records import (
-    EVENT_SCHEMA_VERSION, EVENT_TYPE_PATTERN, RUN_SCHEMA_VERSION,
-    RUN_STATUSES, VISIT_STATUSES, EventRecord, RunRecord, VisitRecord, visit_by_number,
+    EVENT_TYPE_PATTERN, RUN_SCHEMA_VERSION, ApprovalRecord, EventRecord,
+    RunRecord, VisitRecord, require_visit_revision, visit_by_number,
 )
 
 
@@ -113,6 +105,7 @@ class RunStore:
                     "store_root": str(self.repository_root),
                 },
             )
+        check_workflow_paths(pipeline)
         chosen_id = self.new_run_id() if run_id is None else validate_run_id(run_id)
         self._prepare_runs_root()
         directory = self.runs_root / chosen_id
@@ -161,8 +154,6 @@ class RunStore:
             )
         return copy.deepcopy(manifest)
 
-    create_run = create
-
     def load(
         self,
         run_id: str,
@@ -182,8 +173,6 @@ class RunStore:
                 except ArtifactError:
                     raise
         return copy.deepcopy(manifest)
-
-    load_run = load
 
     def read_events(self, run_id: str, *, recover: bool = True) -> list[EventRecord]:
         directory = self.run_directory(run_id)
@@ -217,8 +206,6 @@ class RunStore:
                 directory, manifest, events, visit_transitions.append_visit(manifest, visit)
             )
             return copy.deepcopy(visit)
-
-    create_visit = start_visit
 
     def prepare_visit(
         self,
@@ -266,7 +253,7 @@ class RunStore:
                 started_at=self._timestamp() if needed else None,
             )
             updated = self._apply_decision_locked(directory, manifest, events, decision)
-            return copy.deepcopy(self._visit(updated, visit_number))
+            return copy.deepcopy(visit_by_number(updated, visit_number))
 
     def write_visit_output(
         self, run_id: str, visit_number: int, content: str | bytes
@@ -275,7 +262,7 @@ class RunStore:
 
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, _events):
-            visit = self._visit(manifest, visit_number)
+            visit = visit_by_number(manifest, visit_number)
             if visit["status"] == "completed":
                 raise ArtifactError(
                     "completed visit artifacts are immutable",
@@ -298,11 +285,15 @@ class RunStore:
         command_results: list[Any] | None = None,
         mutation_result: Any = None,
         diagnostic: Mapping[str, Any] | None = None,
+        expected_revision: int | None = None,
+        expected_status: str = "active",
     ) -> RunRecord:
         """Persist resumable validation evidence without completing a visit."""
 
         def change(manifest: RunRecord) -> None:
-            visit = self._visit(manifest, visit_number)
+            if expected_revision is not None:
+                require_visit_revision(manifest, expected_revision, visit_number, expected_status)
+            visit = visit_by_number(manifest, visit_number)
             if visit["status"] not in {"active", "awaiting-approval"}:
                 raise RunStoreError(
                     "validation evidence can be recorded only for an active visit",
@@ -339,7 +330,7 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             visit_transitions.require_incomplete(manifest, visit_number)
-            existing = self._visit(manifest, visit_number)
+            existing = visit_by_number(manifest, visit_number)
             output = artifact_record(directory, existing["output"]["path"])
             sealed = visit_transitions.seal_visit(
                 manifest, visit_number, output_sha256=output["sha256"],
@@ -352,7 +343,7 @@ class RunStore:
                 directory, manifest, events,
                 visit_transitions.completion_decision(sealed, visit_number),
             )
-            return copy.deepcopy(self._visit(updated, visit_number))
+            return copy.deepcopy(visit_by_number(updated, visit_number))
 
     def transition_visit(
         self,
@@ -363,6 +354,9 @@ class RunStore:
         outcome: str,
         transition_target: str | None,
         terminal_result: Any = None,
+        expected_revision: int | None = None,
+        expected_status: str = "active",
+        approval: ApprovalRecord | None = None,
         validation_checks: list[Any] | None = None,
         command_results: list[Any] | None = None,
         mutation_result: Any = None,
@@ -379,8 +373,22 @@ class RunStore:
                     directory, manifest, events,
                     visit_transitions.Decision(copy.deepcopy(manifest)),
                 )
-            existing = self._visit(manifest, visit_number)
-            output = artifact_record(directory, existing["output"]["path"])
+            if expected_revision is not None:
+                require_visit_revision(manifest, expected_revision, visit_number, expected_status)
+            existing = visit_by_number(manifest, visit_number)
+            try:
+                output = artifact_record(directory, existing["output"]["path"])
+            except (ArtifactError, OSError):
+                if approval is None:
+                    raise
+                output = None
+            if approval is not None and (output is None or output["sha256"] != approval["artifact_sha256"]):
+                decision = approvals.invalidate_decision(
+                    manifest, approval, decided_at=self._timestamp(), mismatches=["artifact"],
+                )
+                self._apply_decision_locked(directory, manifest, events, decision)
+                raise approvals.stale_error(approval, ["artifact"])
+            assert output is not None
             transition = next(
                 item
                 for item in pipeline.phase(existing["phase_id"]).transitions
@@ -496,8 +504,6 @@ class RunStore:
             )
             return copy.deepcopy(updated)
 
-    update = mutate
-
     def block(self, run_id: str, reason: Any) -> RunRecord:
         def change(manifest: RunRecord) -> None:
             manifest["status"] = "blocked"
@@ -598,46 +604,4 @@ class RunStore:
                 code=ExitCode.INVALID_PIPELINE,
             )
 
-    _visit = staticmethod(visit_by_number)
-
-    def _validate_manifest(self, value: dict[str, Any], run_id: str) -> None:
-        run_validation.validate_manifest(value, run_id)
-
-    def _validate_visit(
-        self, visit: dict[str, Any], run_id: str, expected_ordinal: int
-    ) -> None:
-        run_validation.validate_visit(visit, run_id, expected_ordinal)
-
-    def _validate_artifact_record(
-        self,
-        value: Any,
-        run_id: str,
-        *,
-        hash_required: bool,
-        reference: bool = False,
-    ) -> None:
-        run_validation.validate_artifact_record(
-            value, run_id, hash_required=hash_required, reference=reference
-        )
-
-    def _validate_provenance(self, value: dict[str, Any], run_id: str) -> None:
-        run_validation.validate_provenance(value, run_id)
-
-    def _validate_event(self, event: dict[str, Any], run_id: str) -> None:
-        run_validation.validate_event(event, run_id)
-
-    @staticmethod
-    def _validate_timestamp(value: Any, run_id: str) -> None:
-        run_validation.validate_timestamp(value, run_id)
-
-    @staticmethod
-    def _validate_path(value: Any, run_id: str) -> None:
-        run_validation.validate_path(value, run_id)
-
-    @staticmethod
-    def _invalid_manifest(run_id: str, message: str) -> None:
-        run_validation.invalid_manifest(run_id, message)
-
-
-new_run_id = generate_run_id
-CorruptRunError = RunCorruptionError
+        check_workflow_paths(pipeline)

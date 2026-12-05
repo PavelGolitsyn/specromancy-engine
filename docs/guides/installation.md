@@ -44,9 +44,7 @@ in `pyproject.toml`; these are build dependencies, not engine runtime dependenci
 consumer. The consumer needs no engine source or editable install. The
 [distribution verification guide](distribution-verification.md) documents the
 repeatable wheel and sdist gates and links their executed evidence.
-Verify the wheel hash against its build evidence before installation. `bin/specromancy` and
-`adapters/generate.py` are producer-checkout conveniences; do not copy them or
-the engine source into each consumer project.
+Verify the wheel hash against its build evidence before installation.
 
 ## Install a local wheel
 
@@ -127,17 +125,18 @@ executes both phases through completion using the CLI and a deterministic agent.
 ## Supply consumer configuration explicitly
 
 Copy the complete [release-documentation example](../../examples/release-documentation/README.md)
-into a new directory, including hidden `.agents/` and `.gitignore`, or author
+into a new directory, including `.gitignore`, or author
 the following resources in your existing project:
 
 | Resource | Your responsibility |
 | --- | --- |
-| `AGENTS.md` | Preserve existing user instructions; merge applicable constraints |
+| `workflow/adapters.toml` | Save the harnesses this project uses before generating or checking adapters |
+| `workflow/instructions.md` | Preserve and merge the repository instructions here |
 | `workflow/pipelines.toml` | Merge an explicit unique registration; there is no default |
 | `workflow/pipelines/<id>.toml` | Own phases, policies, outcomes, and input selectors |
 | `workflow/templates/` | Supply every template referenced by your graph |
-| `.agents/skills/pipeline/SKILL.md` | Explicitly copy/review the generic orchestrator |
-| `.agents/skills/<phase-skill>/SKILL.md` | Own the phase procedures and portable frontmatter |
+| Referenced validator schemas | Place graph-relative dependencies under `workflow/` |
+| `workflow/skills/<skill>/SKILL.md` | Declare each procedure with `skill_source` and match its frontmatter name to `skill` |
 | `.gitignore` | Ignore `.specromancy/`, local environments, and development outputs |
 
 Use a real Git repository for this example. Specify `--root /absolute/consumer`
@@ -155,9 +154,10 @@ with its generated files. Resolve conflicts using the
 existing instructions before regeneration. Do not manufacture ownership by
 editing the manifest.
 
-The producer's top-level `workflow/` and `.agents/skills/` configure development
-of this repository. They remain in place and are not customer defaults. The
-example's own corresponding directories configure release documentation.
+The package supplies the harness templates and generic orchestrator. The example
+selects Claude and OpenCode. Edit its `workflow/adapters.toml` for your project,
+or set `harnesses = []` for CLI-only use. Runs and pipeline configuration
+validation work without this file. Adapter generation and check require it.
 
 ## Contributor environment
 
