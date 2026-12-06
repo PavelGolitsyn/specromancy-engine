@@ -468,6 +468,15 @@ command failure. An expected validation failure records one attempt with the
 available artifact, command, and mutation evidence before returning its error;
 the visit remains retriable.
 
+Finish generating or formatting the output before validation. The artifact
+check hashes the same bytes it inspects. Before sealing, the store compares
+the current output hash under the run lock with the passing check's hash.
+Changed, missing, or unreadable output fails with
+`output-changed-during-validation` (6), leaving the visit unsealed and creating
+no successor. A mismatch with a transition approval still takes precedence
+and invalidates the approval. Low-level completion enforces the same comparison
+when supplied with a passing artifact check for the output.
+
 ## Approval consistency
 
 The ordered `approvals` array gives each request a one-based number. Every

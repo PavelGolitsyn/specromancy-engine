@@ -16,6 +16,7 @@ from specromancy_engine.locking import LockHeldError
 from specromancy_engine.run_store import (
     RunCorruptionError,
     RunStore,
+    RunStoreError,
     generate_run_id,
     validate_run_id,
 )
@@ -123,6 +124,20 @@ class RunStoreTests(unittest.TestCase):
             git_base={"head": "base"},
             git_head={"head": "current"},
         )
+
+    def test_completion_rejects_stale_artifact_evidence(self) -> None:
+        self.create()
+        visit = self.store.start_visit(RUN_ID, self.fixture.pipeline, "compose")
+        expected = self.store.write_visit_output(RUN_ID, 1, "original")
+        check = {"status": "passed", "path": visit["output"]["path"], "sha256": expected}
+        actual = self.store.write_visit_output(RUN_ID, 1, "replacement")
+        with self.assertRaises(RunStoreError) as raised:
+            self.store.complete_visit(RUN_ID, 1, validation_checks=[check])
+        event = self.store.read_events(RUN_ID)[-1]
+        self.assertEqual(event["payload"], raised.exception.details)
+        self.assertEqual(event["payload"]["expected_sha256"], expected)
+        self.assertEqual(event["payload"]["actual_sha256"], actual)
+        self.assertIsNone(self.store.load(RUN_ID)["visits"][0]["output"]["sha256"])
 
     def test_creation_writes_valid_request_manifest_and_first_event(self) -> None:
         manifest = self.create()

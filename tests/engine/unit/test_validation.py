@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from specromancy_engine.config import ValidatorConfig
 from specromancy_engine.schema_validation import SchemaDefinitionError, validate_schema_definition
@@ -48,6 +50,21 @@ class ValidationTests(unittest.TestCase):
                 self.run, "output.md", ValidatorConfig("markdown"), template_path=template
             )
         self.assertEqual(raised.exception.diagnostic_code, "unchanged-template")
+
+    def test_hash_identifies_the_bytes_checked_even_if_output_changes_during_read(self) -> None:
+        original = b"# Result\r\n"
+        output = self.run / "output.md"
+        output.write_bytes(original)
+        read_bytes = Path.read_bytes
+
+        def read_then_replace(path):
+            content = read_bytes(path)
+            path.write_bytes(b"replacement")
+            return content
+
+        with patch.object(Path, "read_bytes", read_then_replace):
+            check = validate_artifact(self.run, output.name, ValidatorConfig("markdown", ("Result",)))
+        self.assertEqual(check["sha256"], hashlib.sha256(original).hexdigest())
 
     def test_markdown_headings_are_scanned_outside_fences(self) -> None:
         content = "# Report\n\n## Evidence\n\n```md\n## Evidence\n```\n"
