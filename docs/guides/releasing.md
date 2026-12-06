@@ -3,8 +3,9 @@
 The manual [Release to PyPI workflow](../../.github/workflows/release.yml) takes
 one full release-commit SHA. It builds one wheel and source distribution,
 verifies them, creates the version tag, publishes them to TestPyPI, checks the
-registry installation, and promotes those same files to PyPI. Nothing is published by ordinary pushes
-or pull requests.
+registry installation, and promotes those same files to PyPI. Once the PyPI
+installation passes verification, it publishes the notes as a GitHub Release.
+Ordinary pushes and pull requests publish nothing.
 
 This is a maintainer workflow in GitHub Actions, separate from the engine's
 consumer-defined pipelines. The engine itself never publishes packages.
@@ -41,10 +42,10 @@ Specromancy Engine targets Linux/macOS; Windows remains unverified.
 | Workflow filename | `release.yml` | `release.yml` |
 | Environment | `testpypi` | `pypi` |
 
-The tag job uses the workflow's `GITHUB_TOKEN` with job-scoped `contents: write`.
-Repository or organization policy and tag rules must allow this job to create
-`v*` tags. A permission or ruleset denial fails the job and prevents uploading;
-the workflow does not bypass those rules or require a personal access token.
+The `tag` and `github-release` jobs use the workflow's `GITHUB_TOKEN` with
+job-scoped `contents: write`. Repository policy must allow creation of `v*`
+tags and releases. Protect published tags against updates and deletion.
+No personal access token is required.
 
 Enter the filename `release.yml`, not its full `.github/workflows/` path. Do not
 add a PyPI API token to GitHub secrets. The publishing jobs use short-lived OIDC
@@ -81,8 +82,12 @@ and [manual workflow triggers](https://docs.github.com/en/actions/how-tos/write-
    The workflow reads the version from the selected commit's `pyproject.toml`;
    it does not edit files or bump versions. It currently accepts final
    `MAJOR.MINOR.PATCH` versions rather than prerelease versions.
-3. Copy the full SHA from GitHub's commit page or run `git rev-parse HEAD` in a
-   clean checkout of that commit. Save it with the release notes.
+3. Replace the [release notes](../reference/release-notes.md) in the same commit
+   as the version bump. Summarize user-visible changes since the previous
+   release, highlight breaking changes, and give any required upgrade steps.
+   Preparation requires a nonempty, regular UTF-8 file in the selected commit.
+   Previous tags preserve earlier notes. Copy the full SHA of the merged
+   release commit from GitHub or run `git rev-parse HEAD` at that commit.
 4. Include all linked documentation in the selected commit. You do not need to
    create or push a tag manually: after verification, the workflow creates
    `v<project.version>` at that exact commit, before uploading to TestPyPI.
@@ -96,8 +101,9 @@ and [manual workflow triggers](https://docs.github.com/en/actions/how-tos/write-
 1. Open **Actions → Release to PyPI → Run workflow** in GitHub.
 2. Leave the branch selector on the repository's default branch.
 3. Paste the full release commit SHA into `release_commit` and click
-   **Run workflow**. This authorizes creating the version tag and publishing to
-   both registries, subject to any configured environment approvals.
+   **Run workflow**. This authorizes creating the version tag, publishing to
+   both registries, and publishing a GitHub Release, subject to any configured
+   environment approvals.
 4. Watch the jobs in order:
 
    ```text
@@ -107,15 +113,17 @@ and [manual workflow triggers](https://docs.github.com/en/actions/how-tos/write-
        → upload to TestPyPI → verify hashes + clean installation
        → pypi environment approval (if configured)
        → upload the same files to PyPI → verify hashes + clean installation
+       → publish or verify the GitHub Release
    ```
 
 5. If `pypi` requires review, open **Review deployments** after TestPyPI checks
    pass. Inspect the release SHA, version, artifact hashes, verification jobs,
    and TestPyPI page before approving. Check that the README renders correctly
-   and its documentation, example, and directory links open successfully;
-   package installation checks do not verify these links. Approval promotes
+   and its documentation, example, and directory links open successfully.
+   Check that the release notes open at the expected version tag.
+   Package installation checks do not verify these links. Approval promotes
    the already-built files; it does not rebuild them.
-6. A successful final `pypi-smoke` job confirms that both files are visible on
+6. A successful `pypi-smoke` job confirms that both files are visible on
    PyPI with the expected hashes and the downloaded wheel installs successfully.
    Users can then install that release, replacing `<version>` with the version
    reported by the workflow:
@@ -123,6 +131,10 @@ and [manual workflow triggers](https://docs.github.com/en/actions/how-tos/write-
    ```sh
    python -m pip install "specromancy-engine==<version>"
    ```
+
+7. The final `github-release` job checks that the tag still resolves to the
+   release commit and publishes that commit's notes without package attachments.
+   Open the GitHub Release from the run summary.
 
 Download the `release-distributions-<attempt>` artifact and verification logs
 from the Actions run if you want to attach packages to a GitHub Release.
@@ -138,11 +150,11 @@ keep permanent release evidence separately if needed.
 - Builds and tests have no OIDC publishing permission. Only the two upload jobs
   have `id-token: write`; they do not build or execute the engine. All actions
   are pinned to commit SHAs.
-- Only the tag job has `contents: write`. It runs the release helper from the
-  pinned default-branch workflow commit, receives the validated commit and
-  version from preparation, and never builds or executes candidate package code.
-  It creates the tag through the GitHub API and verifies its resolved commit
-  before allowing TestPyPI publication. It never updates or deletes a tag.
+- Only `tag` and `github-release` have `contents: write`. Both run the helper
+  from the pinned workflow commit and never execute candidate package code.
+  The first verifies the tag before the TestPyPI upload. The second reads the
+  notes directly from Git and checks the tag before and after release creation.
+  Neither job updates or deletes existing tags or releases.
 - All four matrix entries run the full suite, check generated adapters, and
   verify the same downloaded wheel and sdist, including an offline sdist rebuild.
   Rebuilt wheels are verification outputs, never substituted for the release wheel.
@@ -161,6 +173,19 @@ keep permanent release evidence separately if needed.
   already in progress.
 
 ## Recover a failed run
+
+If `github-release` fails, the verified packages are already live on PyPI.
+Retry only that job on the original run. It skips a published final release
+with the same tag, title, and notes. Drafts, prereleases, duplicate releases,
+or differing content require manual review. A missing or moved tag also
+stops publication. Check the tag and release on GitHub before retrying.
+
+If GitHub returns 403 or 404 when creating the release, compare
+`.github/workflows/` at the release commit with the current default branch.
+[GitHub can require workflow write access](https://docs.github.com/en/rest/releases/releases#create-a-release)
+that `GITHUB_TOKEN` cannot grant. An authorized maintainer can publish the
+same notes and title (`Specromancy Engine <version>`) against the verified
+tag, then retry the job to confirm the match.
 
 For a transient upload, registry, or smoke failure, use **Re-run failed jobs**
 on the original Actions run. Successful build outputs and the retained artifact
@@ -188,5 +213,4 @@ repeat the release checks. Do not delete a release as a way to reuse its filenam
 
 Local tests and workflow linting cannot prove your account's Trusted Publisher
 or environment configuration. The first real run verifies those external
-settings. The workflow creates Git tags and publishes packages; GitHub Release
-notes and attachments remain a separate maintainer action.
+settings.
