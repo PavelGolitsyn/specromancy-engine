@@ -9,6 +9,8 @@ Specromancy Engine targets Linux and macOS. The release verification matrix cove
 Ubuntu 24.04 and macOS 15 with Python 3.11.15 and 3.14.4. Windows is unverified
 and is not claimed as supported in this release.
 
+See the [release notes][release-notes] for changes and upgrade guidance.
+
 ## Use the engine in another project
 
 Install from PyPI into your project's Python environment:
@@ -87,6 +89,7 @@ pipeline versions, provide remote storage or distributed locking, authenticate
 approvers, or implement parallel graph joins. See the architecture document for
 the complete limitations and safety boundary.
 
+[release-notes]: docs/reference/release-notes.md
 [installation]: docs/guides/installation.md
 [consumer-example]: examples/release-documentation/README.md
 [contracts]: docs/reference/contracts.md

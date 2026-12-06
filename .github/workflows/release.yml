@@ -328,3 +328,26 @@ jobs:
           --wheel-sha256 "$WHEEL_SHA256" --sdist-sha256 "$SDIST_SHA256"
       - name: Record public installation command
         run: echo "Published specromancy-engine==$VERSION; both registry hashes and installation verified." >> "$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    needs: [prepare, pypi-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          # Read notes from the selected commit without running its code.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish or verify the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 -I tools/release.py github-release \
+            --repository "$GITHUB_REPOSITORY" --version "$VERSION" --commit "$RELEASE_COMMIT"
+          echo "[GitHub Release v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)" >> "$GITHUB_STEP_SUMMARY"

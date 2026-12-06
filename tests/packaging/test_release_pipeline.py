@@ -45,7 +45,10 @@ class ReleasePipelineTests(unittest.TestCase):
         self.git("config", "user.name", "Release test")
         project = self.root / "pyproject.toml"
         project.write_text(f'[project]\nname = "specromancy-engine"\nversion = "{FIXTURE_VERSION}"\n')
-        self.git("add", "pyproject.toml")
+        self.notes = self.root / "docs/reference/release-notes.md"
+        self.notes.parent.mkdir(parents=True)
+        self.notes.write_text("# Changes\n\n- Unicode ✓\n", encoding="utf-8")
+        self.git("add", "pyproject.toml", "docs")
         self.git("commit", "--quiet", "-m", "release candidate")
         return self.git("rev-parse", "HEAD")
 
@@ -85,6 +88,59 @@ class ReleasePipelineTests(unittest.TestCase):
         commit = self.repository()
         self.assertEqual(release.prepare(self.root, commit, commit)["commit"], commit)
         self.assertEqual(self.git("tag", "--list"), "")
+
+    def test_prepare_rejects_unpublishable_notes(self):
+        self.repository()
+        for content in (b" \n", b"\xff", None, "symlink"):
+            with self.subTest(content=content):
+                if content is None:
+                    self.notes.unlink()
+                elif content == "symlink":
+                    self.notes.symlink_to("../../pyproject.toml")
+                else:
+                    self.notes.write_bytes(content)
+                self.git("add", "-A", "docs")
+                self.git("commit", "--quiet", "-m", "invalid notes")
+                commit = self.git("rev-parse", "HEAD")
+                with self.assertRaises((release.ReleaseError, UnicodeDecodeError)):
+                    release.prepare(self.root, commit, commit)
+
+    def test_publishes_selected_commit_notes_once_and_rejects_conflicts(self):
+        commit = self.repository()
+        expected = {"tag_name": FIXTURE_TAG, "name": f"Specromancy Engine {FIXTURE_VERSION}",
+                    "body": self.notes.read_text(encoding="utf-8"), "draft": False, "prerelease": False}
+        self.notes.write_text("Newer notes")
+        self.git("commit", "--quiet", "-am", "later workflow commit")
+        args = (self.root, "owner/repo", FIXTURE_VERSION, commit, "test-token")
+        tag = {"ref": f"refs/tags/{FIXTURE_TAG}", "object": {"type": "commit", "sha": commit}}
+
+        with patch.object(release.GitHubRelease, "request", side_effect=[[], tag, expected, tag]) as api:
+            release.publish_release(*args)
+            api.assert_any_call("releases", {**expected, "target_commitish": commit})
+
+        first_page = [{"tag_name": "other"}] * 100
+        for change in ({}, {"draft": True}, {"prerelease": True}, {"name": "Other"}, {"body": "Other"}):
+            with self.subTest(change=change), patch.object(
+                release.GitHubRelease, "request", side_effect=[first_page, [expected | change], tag]
+            ) as api:
+                if change:
+                    with self.assertRaisesRegex(release.ReleaseError, "differs"):
+                        release.publish_release(*args)
+                else:
+                    release.publish_release(*args)
+                api.assert_any_call("releases?per_page=100&page=2")
+                self.assertTrue(all(len(call.args) == 1 for call in api.call_args_list))
+
+    def test_missing_or_moved_tag_prevents_github_publication(self):
+        commit = self.repository()
+        moved = {"ref": f"refs/tags/{FIXTURE_TAG}", "object": {"type": "commit", "sha": "b" * 40}}
+        missing = urllib.error.HTTPError("https://api.github.com", 404, "missing", {}, None)
+        self.addCleanup(missing.close)
+        for tag in (moved, missing):
+            with patch.object(release.GitHubRelease, "request", side_effect=[[], tag]) as api:
+                with self.assertRaises(release.ReleaseError):
+                    release.publish_release(self.root, "owner/repo", FIXTURE_VERSION, commit, "test-token")
+                self.assertTrue(all(len(call.args) == 1 for call in api.call_args_list))
 
     def test_rejects_wrong_project_and_nonfinal_version(self):
         self.repository()
@@ -322,13 +378,18 @@ class ReleaseTagTests(unittest.TestCase):
         jobs = dict(zip(sections[1::2], sections[2::2]))
         self.assertIn("needs: [prepare, build, verify]", jobs["tag"])
         self.assertIn("needs: [prepare, build, verify, tag]", jobs["testpypi"])
-        self.assertEqual([name for name, body in jobs.items() if "contents: write" in body], ["tag"])
-        self.assertNotIn("id-token: write", jobs["tag"])
-        self.assertIn("ref: ${{ github.sha }}", jobs["tag"])
-        self.assertIn("persist-credentials: false", jobs["tag"])
-        self.assertIn("RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}", jobs["tag"])
-        self.assertNotIn("pip install", jobs["tag"])
-        self.assertNotIn("python -m build", jobs["tag"])
+        self.assertIn("needs: [prepare, pypi-smoke]", jobs["github-release"])
+        self.assertIn("fetch-depth: 0", jobs["github-release"])
+        writers = {name for name, body in jobs.items() if "contents: write" in body}
+        self.assertEqual(writers, {"tag", "github-release"})
+        for name in writers:
+            self.assertNotIn("id-token: write", jobs[name])
+            self.assertIn("ref: ${{ github.sha }}", jobs[name])
+            self.assertIn("persist-credentials: false", jobs[name])
+            self.assertIn("RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}", jobs[name])
+            self.assertIn(f"tools/release.py {name}", jobs[name])
+            self.assertNotIn("pip install", jobs[name])
+            self.assertNotIn("python -m build", jobs[name])
 
 
 if __name__ == "__main__":

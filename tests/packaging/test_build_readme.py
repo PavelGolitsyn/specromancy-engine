@@ -2,6 +2,7 @@
 from pathlib import Path
 import runpy
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,6 +13,16 @@ REPO = "https://github.com/example/project"
 
 
 class BuildReadmeTests(unittest.TestCase):
+    def test_package_description_links_to_notes_at_the_release_tag(self):
+        notes = "docs/reference/release-notes.md"
+        self.assertTrue((ROOT / notes).read_text(encoding="utf-8").strip())
+        config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        version = config["project"]["version"]
+        repository = config["tool"]["specromancy-engine-build"]["repository"]
+        description = metadata(ROOT)["long_description"]
+        self.assertIn("][release-notes]", description)
+        self.assertIn(f"[release-notes]: {repository}/blob/v{version}/{notes}", description.splitlines())
+
     def test_reference_links_titles_fragments_and_directories(self):
         source = ('[Guide][guide] and [Workflow][workflow].\n'
                   '[guide]: ./docs/guide.md?view=1#install "Guide"\n'

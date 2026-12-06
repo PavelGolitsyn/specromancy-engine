@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Release orchestration checks; not installed as part of the engine.
 
-Only the tag command writes to GitHub, creating a missing release reference.
+GitHub writes are limited to creating missing tags and releases.
 Package uploads belong to the Trusted Publishing action.
 """
 from __future__ import annotations
@@ -40,6 +40,18 @@ def filenames(version: str) -> tuple[str, str]:
             f"specromancy_engine-{version}.tar.gz")
 
 
+def release_notes(root: Path, commit: str) -> str:
+    """Read the regular file from Git without checking out candidate code."""
+    path = "docs/reference/release-notes.md"
+    git = ["git", "-C", str(root)]
+    entry = subprocess.check_output([*git, "ls-tree", commit, "--", path])
+    require(entry.startswith((b"100644 blob ", b"100755 blob ")),
+            f"Release commit must contain a regular file at {path}")
+    notes = subprocess.check_output([*git, "cat-file", "blob", f"{commit}:{path}"]).decode("utf-8")
+    require(bool(notes.strip()), f"{path} must not be empty")
+    return notes
+
+
 def prepare(root: Path, commit: str, default_commit: str) -> dict[str, str]:
     for value in (commit, default_commit):
         require(re.fullmatch(r"[0-9a-f]{40}", value) is not None,
@@ -63,28 +75,27 @@ def prepare(root: Path, commit: str, default_commit: str) -> dict[str, str]:
     if exists:
         require(git("rev-parse", f"{tag}^{{commit}}") == commit,
                 f"Existing v{version} tag points to a different commit")
+    release_notes(root, commit)
     return {"commit": commit, "version": version, "wheel": wheel, "sdist": sdist}
 
 
-def ensure_tag(repository: str, version: str, commit: str, token: str) -> None:
-    """Create a lightweight tag once; accept matching lightweight/annotated tags.
+class GitHubRelease:
+    def __init__(self, repository: str, version: str, commit: str, token: str):
+        filenames(version)
+        require(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repository) is not None
+                and repository.split("/")[1] not in {".", ".."}, "Invalid GitHub repository")
+        require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "Supply a full commit SHA")
+        require(bool(token), "GH_TOKEN is required for GitHub publication")
+        self.base = f"https://api.github.com/repos/{repository}"
+        self.token = token
+        self.tag = f"v{version}"
+        self.commit = commit
 
-    Inputs come from the validated prepare job. Never update or delete refs.
-    Re-read after a create race or uncertain response before reporting success.
-    """
-    filenames(version)
-    require(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repository) is not None
-            and repository.split("/")[1] not in {".", ".."}, "Invalid GitHub repository")
-    require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "Supply a full commit SHA")
-    require(bool(token), "GH_TOKEN is required for release tag creation")
-    base = f"https://api.github.com/repos/{repository}/git"
-    ref = f"refs/tags/v{version}"
-
-    def request(path: str, data: dict | None = None) -> dict:
+    def request(self, path: str, data: dict | None = None) -> dict | list:
         req = urllib.request.Request(
-            f"{base}/{path}", data=None if data is None else json.dumps(data).encode(),
+            f"{self.base}/{path}", data=None if data is None else json.dumps(data).encode(),
             headers={"Accept": "application/vnd.github+json",
-                     "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                     "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
                      "X-GitHub-Api-Version": "2026-03-10"},
             method="GET" if data is None else "POST",
         )
@@ -95,14 +106,14 @@ def ensure_tag(repository: str, version: str, commit: str, token: str) -> None:
             exc.close()
             raise
 
-    def matches() -> bool:
+    def tag_matches(self) -> bool:
         try:
-            data = request(f"ref/tags/v{version}")
+            data = self.request(f"git/ref/tags/{self.tag}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 return False
             raise
-        require(data["ref"] == ref, "GitHub returned an unexpected tag reference")
+        require(data["ref"] == f"refs/tags/{self.tag}", "GitHub returned an unexpected tag reference")
         obj = data["object"]
         seen = set()
         while obj["type"] == "tag":
@@ -110,26 +121,57 @@ def ensure_tag(repository: str, version: str, commit: str, token: str) -> None:
             require(re.fullmatch(r"[0-9a-f]{40}", sha) is not None
                     and sha not in seen and len(seen) < 16, "Invalid annotated tag chain")
             seen.add(sha)
-            obj = request(f"tags/{sha}")["object"]
-        require(obj["type"] == "commit" and obj["sha"] == commit,
-                f"Existing v{version} tag points to a different commit; refusing to replace it")
+            obj = self.request(f"git/tags/{sha}")["object"]
+        require(obj["type"] == "commit" and obj["sha"] == self.commit,
+                f"Existing {self.tag} tag points to a different commit; refusing to replace it")
         return True
 
-    if matches():
+
+def ensure_tag(repository: str, version: str, commit: str, token: str) -> None:
+    """Create once and recheck after a race or uncertain response."""
+    github = GitHubRelease(repository, version, commit, token)
+    if github.tag_matches():
         return
     try:
-        request("refs", {"ref": ref, "sha": commit})
+        github.request("git/refs", {"ref": f"refs/tags/{github.tag}", "sha": commit})
     except urllib.error.HTTPError as exc:
         if exc.code not in {409, 422} and exc.code < 500:
             raise
-        if not matches():
+        if not github.tag_matches():
             raise
         return
     except (urllib.error.URLError, TimeoutError):
-        if not matches():
+        if not github.tag_matches():
             raise
         return
-    require(matches(), f"Created v{version} tag is not yet visible; retry the failed job")
+    require(github.tag_matches(), f"Created v{version} tag is not yet visible; retry the failed job")
+
+
+def publish_release(root: Path, repository: str, version: str, commit: str, token: str) -> None:
+    github = GitHubRelease(repository, version, commit, token)
+    expected = {"tag_name": github.tag, "name": f"Specromancy Engine {version}",
+                "body": release_notes(root, commit), "draft": False, "prerelease": False}
+
+    # Listing with write access includes drafts that lookup by tag can miss.
+    existing = []
+    page = 1
+    while True:
+        releases = github.request(f"releases?per_page=100&page={page}")
+        require(isinstance(releases, list), "Unexpected GitHub releases response")
+        existing.extend(item for item in releases if item["tag_name"] == github.tag)
+        if len(releases) < 100:
+            break
+        page += 1
+
+    require(github.tag_matches(), f"Missing {github.tag} tag")
+    require(len(existing) <= 1, f"Multiple releases for {github.tag} require review")
+    if existing:
+        published = existing[0]
+    else:
+        published = github.request("releases", {**expected, "target_commitish": commit})
+        require(github.tag_matches(), f"Missing {github.tag} tag after publication")
+    require(all(published[key] == value for key, value in expected.items()),
+            f"GitHub Release for {github.tag} differs from the expected release. Review it manually.")
 
 
 def check_files(directory: Path, version: str, hashes: tuple[str, str]) -> dict[str, str]:
@@ -230,10 +272,11 @@ def main() -> None:
     prepare_parser.add_argument("--root", type=Path, default=Path.cwd())
     prepare_parser.add_argument("--commit", required=True)
     prepare_parser.add_argument("--default-commit", required=True)
-    tag_parser = commands.add_parser("tag")
-    tag_parser.add_argument("--repository", required=True)
-    tag_parser.add_argument("--version", required=True)
-    tag_parser.add_argument("--commit", required=True)
+    for command in ("tag", "github-release"):
+        github = commands.add_parser(command)
+        github.add_argument("--repository", required=True)
+        github.add_argument("--version", required=True)
+        github.add_argument("--commit", required=True)
     for command in ("check", "registry", "smoke"):
         check = commands.add_parser(command)
         check.add_argument("--directory", type=Path, required=True)
@@ -248,6 +291,10 @@ def main() -> None:
     if args.command == "tag":
         ensure_tag(args.repository, args.version, args.commit, os.environ.get("GH_TOKEN", ""))
         print(f"Verified release tag v{args.version} at {args.commit}")
+        return
+    if args.command == "github-release":
+        publish_release(Path.cwd(), args.repository, args.version, args.commit, os.environ.get("GH_TOKEN", ""))
+        print(f"Verified GitHub Release v{args.version} at {args.commit}")
         return
     if args.command == "prepare":
         outputs = prepare(args.root, args.commit, args.default_commit)
