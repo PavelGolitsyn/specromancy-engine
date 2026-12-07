@@ -8,6 +8,9 @@
   leaves the visit active for retry.
 - If a pipeline uses `blocked` as a nonterminal outcome, `init` now reports
   `nonterminal-blocked-outcome` (exit code 3) before creating a run.
+- If a loop limit blocks an approved transition, retrying
+  `approve RUN_ID PHASE --request N` with the same request number now returns
+  the saved block (exit code 9) without adding a revision or event.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 

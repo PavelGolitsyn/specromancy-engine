@@ -83,7 +83,7 @@ class ApprovalService:
             ),
         )
         manifest, approval = decision.manifest, decision.approval
-        if decision.disposition == "completed":
+        if decision.disposition == "replayed":
             return responses.response_for_state(
                 self.pipeline, manifest, "approval was already recorded"
             )
@@ -271,7 +271,7 @@ class ApprovalService:
                 request_number=request_number,
             ),
         )
-        if decision.disposition == "completed":
+        if decision.disposition == "replayed":
             return responses.response_for_state(
                 self.pipeline, decision.manifest, "approval was already recorded"
             )
