@@ -6,6 +6,8 @@ from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
+from .contracts import BLOCKED_OUTCOME
+
 
 GraphFailure = Callable[..., None]
 
@@ -186,6 +188,18 @@ def validate_graph(
                 )
             seen_outcomes.add(transition.outcome)
             is_terminal = transition.outcome in terminal_outcomes
+            if transition.outcome == BLOCKED_OUTCOME and not is_terminal:
+                fail(
+                    "nonterminal-blocked-outcome",
+                    f"phase {phase.id!r} uses 'blocked' as a nonterminal outcome",
+                    phase=phase.id,
+                    field="transitions.outcome",
+                    value=transition.outcome,
+                    remediation=(
+                        "rename the outcome to route to a phase, or list 'blocked' "
+                        "in terminal_outcomes and omit the target"
+                    ),
+                )
             if is_terminal:
                 if transition.pause:
                     fail(

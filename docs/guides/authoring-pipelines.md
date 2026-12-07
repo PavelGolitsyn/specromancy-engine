@@ -66,10 +66,14 @@ target = "transform"
 max_traversals = 2
 ```
 
-A transition without `target` must be listed in `terminal_outcomes`. A cycle
-must be bounded by a positive `max_traversals` on the cyclic edge or a positive
-`max_visits` on a phase that bounds the cycle. Limits count persisted visits or
-edge traversals and block before creating an excess visit.
+A transition without `target` must be listed in `terminal_outcomes`.
+If a phase declares a `blocked` transition, list `blocked` in
+`terminal_outcomes` and omit the target. To stop an active phase, use
+`block` with a reason declared in its `stop_conditions`.
+
+A cycle must be bounded by a positive `max_traversals` on the cyclic edge or
+a positive `max_visits` on a phase that bounds the cycle. Limits count
+persisted visits or edge traversals and block before creating an excess visit.
 
 Set `pause = true` on a nonterminal transition to create a durable checkpoint:
 

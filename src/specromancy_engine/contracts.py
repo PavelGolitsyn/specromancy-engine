@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 
+BLOCKED_OUTCOME = "blocked"
+
 RESERVED_COMMANDS = frozenset(
     {
         "init",
