@@ -448,7 +448,9 @@ Repository snapshots include every tracked and non-ignored untracked path and
 record file content, mode, and symlink target without following symlinks.
 `.git/` and CLI-owned `.specromancy/` storage are excluded.
 
-Markdown validators require configured headings exactly once by default;
+Markdown validators count headings outside fenced code blocks. A closing
+fence must use the same marker as the opener and be at least as long.
+Each configured heading is required exactly once by default.
 `heading_occurrence = "at-least-once"` relaxes duplicate handling. JSON
 validators may reference a schema file and support only `type`, `required`,
 `properties`, `items`, `enum`, `pattern`, and `additionalProperties`.
