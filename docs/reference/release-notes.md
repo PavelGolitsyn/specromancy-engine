@@ -11,6 +11,8 @@
 - If a loop limit blocks an approved transition, retrying
   `approve RUN_ID PHASE --request N` with the same request number now returns
   the saved block (exit code 9) without adding a revision or event.
+- After a transition grant, `status` now points to `run RUN_ID` if advancement
+  was interrupted or revalidation failed.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 
