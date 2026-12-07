@@ -213,14 +213,36 @@ def transition_needed(
     return True
 
 
+def failed_validation(
+    manifest: RunRecord, visit_number: int, *, mutation_result: Any,
+    validation_checks: list[Any] | None, command_results: list[Any] | None,
+    diagnostic: dict[str, Any],
+) -> Decision:
+    """Record an attempt without advancing the visit or repository baseline."""
+    updated = copy.deepcopy(manifest)
+    visit = visit_by_number(updated, visit_number)
+    if visit["status"] not in {"active", "awaiting-approval"}:
+        raise RunStoreError(
+            "validation evidence can be recorded only for an active visit",
+            diagnostic_code="illegal-visit-status",
+            details={"visit_number": visit_number, "status": visit["status"]},
+            code=ExitCode.ILLEGAL_TRANSITION,
+        )
+    _record_evidence(updated, visit, mutation_result=mutation_result,
+                     validation_checks=validation_checks, command_results=command_results,
+                     update_head=False)
+    return Decision(updated, "validation-failed", visit_number, diagnostic)
+
+
 def _record_evidence(
     manifest: RunRecord, visit: VisitRecord, *, mutation_result: Any,
     validation_checks: list[Any] | None, command_results: list[Any] | None,
+    update_head: bool = True,
 ) -> None:
     visit["mutation_result"] = copy.deepcopy(mutation_result)
     visit["validation_checks"] = copy.deepcopy(list(validation_checks or []))
     visit["command_results"] = copy.deepcopy(list(command_results or []))
-    if isinstance(mutation_result, dict) and isinstance(mutation_result.get("head"), dict):
+    if update_head and isinstance(mutation_result, dict) and isinstance(mutation_result.get("head"), dict):
         manifest["git"]["head"] = copy.deepcopy(mutation_result["head"])
 
 

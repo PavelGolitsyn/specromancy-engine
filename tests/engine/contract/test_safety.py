@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 from specromancy_engine.commands import execute_validation_commands
 from specromancy_engine.config import ValidationCommand, load_pipeline
 from specromancy_engine.engine import Engine, EngineError
+from specromancy_engine.errors import SpecromancyError
 from specromancy_engine.exit_codes import ExitCode
 from specromancy_engine.run_store import RunStore
 
@@ -88,6 +90,48 @@ class SafetyFixture:
 
 
 class SafetyContractTests(unittest.TestCase):
+    def test_command_cannot_seal_changed_or_missing_output(self) -> None:
+        original = "# Result\nOriginal"
+        for replacement in ("Missing heading", "# Result\nModified", None):
+            with self.subTest(replacement=replacement):
+                change = f"p.write_text({replacement!r})" if replacement else "p.unlink()"
+                command = json.dumps([
+                    sys.executable, "-c",
+                    "from pathlib import Path\n"
+                    "p, = Path('.specromancy/runs').glob('*/artifacts/001-inspect.md')\n"
+                    f"if p.read_text() == {original!r}: {change}",
+                ])
+                configured = phase("inspect", target="publish", extra=f"commands = [{command}]")
+                configured = configured.replace(
+                    'validator = "file"', 'validator = "markdown"\nrequired_headings = ["Result"]'
+                )
+                publish = phase("publish").replace('outcome = "next"', 'outcome = "done"')
+                fixture = SafetyFixture(configured + publish, terminal="done")
+                self.addCleanup(fixture.close)
+                run_id = fixture.start()
+                fixture.output(run_id, original)
+                before = fixture.store.load(run_id)
+                with self.assertRaises(SpecromancyError) as raised:
+                    fixture.engine.validate(run_id)
+                self.assertEqual(raised.exception.code, ExitCode.VALIDATION_FAILED)
+                self.assertEqual(raised.exception.diagnostic_code, "output-changed-during-validation")
+                failed = fixture.store.load(run_id)
+                self.assertEqual(failed["revision"], before["revision"] + 1)
+                visit, = failed["visits"]
+                self.assertEqual(visit["status"], "active")
+                self.assertIsNone(visit["output"]["sha256"])
+                self.assertEqual(visit["validation_checks"][0]["sha256"],
+                                 hashlib.sha256(original.encode()).hexdigest())
+                self.assertEqual(visit["command_results"][0]["status"], "passed")
+                self.assertEqual(visit["mutation_result"]["status"], "passed")
+                self.assertEqual(fixture.store.read_events(run_id)[-1]["type"], "validation-failed")
+
+                fixture.output(run_id, "# Result\nCorrected")
+                fixture.engine.validate(run_id)
+                sealed, successor = fixture.store.load(run_id)["visits"]
+                self.assertEqual(sealed["output"]["sha256"], sealed["validation_checks"][0]["sha256"])
+                self.assertEqual(successor["status"], "pending")
+
     def test_command_mutation_is_checked_before_required_command_failure(self) -> None:
         for exit_code in (0, 3):
             with self.subTest(exit_code=exit_code):

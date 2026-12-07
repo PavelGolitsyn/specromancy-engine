@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ._config.config_models import ValidatorConfig
-from .hashing import sha256_file
+from .hashing import sha256_bytes, sha256_file
 from .schema_validation import _validate_json_value
 
 
@@ -60,7 +60,7 @@ def validate_artifact(
             f"output artifact is empty: {relative_path}",
             path=relative_path,
         )
-    digest = sha256_file(path)
+    digest = sha256_bytes(content)
     if template_path is not None:
         try:
             template_digest = sha256_file(template_path)

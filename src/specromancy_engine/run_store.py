@@ -290,28 +290,59 @@ class RunStore:
     ) -> RunRecord:
         """Persist resumable validation evidence without completing a visit."""
 
-        def change(manifest: RunRecord) -> None:
+        directory = self.run_directory(run_id)
+        with self._persistence.locked(directory, run_id) as (manifest, events):
             if expected_revision is not None:
                 require_visit_revision(manifest, expected_revision, visit_number, expected_status)
-            visit = visit_by_number(manifest, visit_number)
-            if visit["status"] not in {"active", "awaiting-approval"}:
-                raise RunStoreError(
-                    "validation evidence can be recorded only for an active visit",
-                    diagnostic_code="illegal-visit-status",
-                    details={"visit_number": visit_number, "status": visit["status"]},
-                    code=ExitCode.ILLEGAL_TRANSITION,
-                )
-            visit["validation_checks"] = list(validation_checks or [])
-            visit["command_results"] = list(command_results or [])
-            visit["mutation_result"] = mutation_result
+            decision = visit_transitions.failed_validation(
+                manifest, visit_number, validation_checks=validation_checks,
+                command_results=command_results, mutation_result=mutation_result,
+                diagnostic=dict(diagnostic or {}),
+            )
+            return self._apply_decision_locked(directory, manifest, events, decision)
 
-        return self.mutate(
-            run_id,
-            "validation-failed",
-            change,
-            visit_number=visit_number,
-            payload=dict(diagnostic or {}),
-        )
+    def _output_hash_locked(
+        self, directory: Path, manifest: RunRecord, events: list[EventRecord],
+        visit: VisitRecord, *, validation_checks: list[Any] | None,
+        command_results: list[Any] | None, mutation_result: Any,
+        approval: ApprovalRecord | None = None,
+    ) -> str:
+        """Check the current output against any approval and passing artifact evidence."""
+        path = visit["output"]["path"]
+        validated = [
+            check["sha256"] for check in validation_checks or []
+            if isinstance(check, dict) and check.get("status") == "passed"
+            and check.get("path") == path and "sha256" in check
+        ]
+        try:
+            actual = artifact_record(directory, path)["sha256"]
+        except (ArtifactError, OSError):
+            if approval is None and not validated:
+                raise
+            actual = None
+        if approval is not None and (actual is None or actual != approval["artifact_sha256"]):
+            decision = approvals.invalidate_decision(
+                manifest, approval, decided_at=self._timestamp(), mismatches=["artifact"],
+            )
+            self._apply_decision_locked(directory, manifest, events, decision)
+            raise approvals.stale_error(approval, ["artifact"])
+        for expected in validated:
+            if actual is None or actual != expected:
+                error = RunStoreError(
+                    "output changed or became unreadable during validation",
+                    diagnostic_code="output-changed-during-validation",
+                    code=ExitCode.VALIDATION_FAILED,
+                    details={"path": path, "expected_sha256": expected, "actual_sha256": actual},
+                )
+                failure = visit_transitions.failed_validation(
+                    manifest, visit["ordinal"], validation_checks=validation_checks,
+                    command_results=command_results, mutation_result=mutation_result,
+                    diagnostic=error.details,
+                )
+                self._apply_decision_locked(directory, manifest, events, failure)
+                raise error
+        assert actual is not None
+        return actual
 
     def complete_visit(
         self,
@@ -331,9 +362,12 @@ class RunStore:
         with self._persistence.locked(directory, run_id) as (manifest, events):
             visit_transitions.require_incomplete(manifest, visit_number)
             existing = visit_by_number(manifest, visit_number)
-            output = artifact_record(directory, existing["output"]["path"])
+            output_hash = self._output_hash_locked(
+                directory, manifest, events, existing, validation_checks=validation_checks,
+                command_results=command_results, mutation_result=mutation_result,
+            )
             sealed = visit_transitions.seal_visit(
-                manifest, visit_number, output_sha256=output["sha256"],
+                manifest, visit_number, output_sha256=output_hash,
                 outcome=outcome, transition_target=transition_target,
                 completed_at=self._timestamp(), mutation_result=mutation_result,
                 validation_checks=validation_checks, command_results=command_results,
@@ -376,19 +410,10 @@ class RunStore:
             if expected_revision is not None:
                 require_visit_revision(manifest, expected_revision, visit_number, expected_status)
             existing = visit_by_number(manifest, visit_number)
-            try:
-                output = artifact_record(directory, existing["output"]["path"])
-            except (ArtifactError, OSError):
-                if approval is None:
-                    raise
-                output = None
-            if approval is not None and (output is None or output["sha256"] != approval["artifact_sha256"]):
-                decision = approvals.invalidate_decision(
-                    manifest, approval, decided_at=self._timestamp(), mismatches=["artifact"],
-                )
-                self._apply_decision_locked(directory, manifest, events, decision)
-                raise approvals.stale_error(approval, ["artifact"])
-            assert output is not None
+            output_hash = self._output_hash_locked(
+                directory, manifest, events, existing, validation_checks=validation_checks,
+                command_results=command_results, mutation_result=mutation_result, approval=approval,
+            )
             transition = next(
                 item
                 for item in pipeline.phase(existing["phase_id"]).transitions
@@ -405,7 +430,7 @@ class RunStore:
                 )
             else:
                 sealed = visit_transitions.seal_visit(
-                    manifest, visit_number, output_sha256=output["sha256"],
+                    manifest, visit_number, output_sha256=output_hash,
                     outcome=outcome, transition_target=transition_target,
                     completed_at=self._timestamp(), mutation_result=mutation_result,
                     validation_checks=validation_checks, command_results=command_results,
