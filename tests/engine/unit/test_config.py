@@ -275,6 +275,17 @@ class ConfigTests(unittest.TestCase):
         phase = PHASE.replace('outcome = "done"', 'outcome = "next"\ntarget = "missing"')
         self.assert_error(document(phase), "unknown-transition-target")
 
+    def test_blocked_cannot_route_to_another_phase(self) -> None:
+        finish = PHASE.replace('id = "compose"', 'id = "finish"')
+        blocked = PHASE.replace('outcome = "done"', 'outcome = "blocked"\ntarget = "finish"')
+        for sibling in ("", '[[phases.transitions]]\noutcome = "done"\n'):
+            with self.subTest(sibling=sibling):
+                error = self.assert_error(
+                    document(blocked + sibling + finish), "nonterminal-blocked-outcome"
+                )
+                self.assertEqual(error.details["phase"], "compose")
+                self.assertEqual(error.details["field"], "transitions.outcome")
+
     def test_duplicate_outcome_is_rejected(self) -> None:
         phase = PHASE + '\n[[phases.transitions]]\noutcome = "done"\n'
         self.assert_error(document(phase), "duplicate-outcome")

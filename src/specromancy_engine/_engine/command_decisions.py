@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .._config.config_models import PhaseConfig
+from ..contracts import BLOCKED_OUTCOME
 from .engine_errors import EngineError
 from ..errors import UsageError
 from ..exit_codes import ExitCode
@@ -15,7 +16,7 @@ def select_outcome(phase: PhaseConfig, requested: str | None) -> str:
     outcomes = [
         transition.outcome
         for transition in phase.transitions
-        if transition.outcome != "blocked"
+        if transition.outcome != BLOCKED_OUTCOME
     ]
     if requested is not None:
         if requested not in outcomes:
