@@ -6,12 +6,18 @@
   If the output changes, disappears, or becomes unreadable before sealing,
   `validate` reports `output-changed-during-validation` (exit code 6) and
   leaves the visit active for retry.
+- If a pipeline uses `blocked` as a nonterminal outcome, `init` now reports
+  `nonterminal-blocked-outcome` (exit code 3) before creating a run.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 
 ## Upgrade notes
 
 No adapter regeneration or run migration is required.
+
+If a `blocked` transition should lead to another phase, rename the outcome
+and keep its `target`. For a terminal `blocked` transition, include `blocked`
+in `terminal_outcomes` and omit the `target`.
 
 If a validation command generates or formats the output, move that work into
 the phase procedure before running `specromancy validate`. Validation commands
