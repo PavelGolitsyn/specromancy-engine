@@ -269,6 +269,27 @@ def action_decision(
                             {"request_number": request_number, "actor": "user"})
 
 
+def _transition_was_recorded(
+    manifest: RunRecord, visit: VisitRecord, outcome: str, target: str | None,
+) -> bool:
+    if visit["status"] == "completed":
+        return visit["chosen_outcome"] == outcome and visit["transition_target"] == target
+    if (visit["status"] != "blocked" or manifest["status"] != "blocked"
+            or manifest["current_visit"] != visit["ordinal"]):
+        return False
+
+    block = manifest["block_reason"]
+    if not isinstance(block, dict) or block.get("visit_number") != visit["ordinal"]:
+        return False
+    if block.get("outcome") != outcome:
+        return False
+    match block:
+        case ({"reason": "transition-traversal-limit", "phase_id": source, "target": destination}
+              | {"reason": "phase-visit-limit", "source_phase": source, "phase_id": destination}):
+            return source == visit["phase_id"] and destination == target
+    return False
+
+
 def grant_decision(
     manifest: RunRecord, observed: ApprovalRecord, *,
     transition_target: str | None, decided_at: str | None, request_number: int | None = None,
@@ -279,11 +300,10 @@ def grant_decision(
     visit, record = _identified(updated, observed, request_number)
     if record.get("kind") == "action":
         raise conflict(observed)
-    if record.get("status") == "approved" and visit["status"] == "completed":
-        if (visit["chosen_outcome"] != record["outcome"]
-                or visit["transition_target"] != transition_target):
-            raise conflict(observed)
-        return ApprovalDecision(updated, copy.deepcopy(record), "completed")
+    if record.get("status") == "approved" and _transition_was_recorded(
+        updated, visit, record["outcome"], transition_target,
+    ):
+        return ApprovalDecision(updated, copy.deepcopy(record), "replayed")
     if not _eligible(updated, visit):
         raise conflict(observed)
     if record.get("status") == "approved":

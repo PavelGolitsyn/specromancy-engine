@@ -538,6 +538,22 @@ class OverlappingAttemptTests(unittest.TestCase):
                 changed, observed, transition_target=None, decided_at=observed["requested_at"],
             ))
 
+    def test_blocked_grant_rejects_an_unrelated_block(self):
+        self.prepare_approval()
+        self.engine.approve(self.run_id, "publish")
+        manifest = self.store.load(self.run_id)
+        approval = manifest["approvals"][0]
+        manifest["status"] = manifest["visits"][-1]["status"] = "blocked"
+        block = {"reason": "transition-traversal-limit", "visit_number": 2,
+                 "phase_id": "publish", "outcome": approval["outcome"], "target": "survey"}
+        for field, value in (("reason", "no-target"), ("visit_number", 1), ("phase_id", "survey"),
+                             ("outcome", "another"), ("target", "publish")):
+            with self.subTest(field=field):
+                manifest["block_reason"] = {**block, field: value}
+                self.assert_conflict(lambda: approvals.grant_decision(
+                    manifest, approval, transition_target="survey", decided_at=None, request_number=1,
+                ))
+
     def test_decision_holds_lock_and_returns_detached_noop(self):
         self.prepare_approval()
         manifest = self.store.load(self.run_id)

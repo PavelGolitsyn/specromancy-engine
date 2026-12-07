@@ -503,6 +503,8 @@ Transition approval and advancement remain separate durable operations.
 After an interruption, only a granted transition can resume advancement.
 Revalidation failure records evidence and retains the grant. A matching
 continuation of a completed transition leaves the successor untouched.
+If a loop limit blocked the approved transition, retrying its exact request
+number returns the saved block (exit 9) without adding a revision or event.
 
 Validation commands execute outside the lock. A validation result, transition
 request, or block observed on an active visit may commit only at the observed

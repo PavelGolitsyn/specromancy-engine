@@ -372,6 +372,35 @@ class SafetyContractTests(unittest.TestCase):
         finally:
             fixture.close()
 
+    def test_numbered_approval_replays_the_saved_loop_limit(self) -> None:
+        first = phase("first", target="second", extra="max_visits = 2")
+        second = phase("second", target="first").replace(
+            "transition_approval_conditions = []", 'transition_approval_conditions = ["retry"]'
+        )
+        for edge_limit, reason in (("max_traversals = 1", "transition-traversal-limit"),
+                                   ("", "phase-visit-limit")):
+            with self.subTest(reason=reason):
+                fixture = SafetyFixture(first + second + edge_limit, terminal="done")
+                self.addCleanup(fixture.close)
+                run_id = fixture.start()
+                for successor in ("second", "first", "second"):
+                    fixture.output(run_id)
+                    fixture.engine.validate(run_id)
+                    fixture.engine.start_phase(run_id, successor)
+                fixture.output(run_id)
+                fixture.engine.request_approval(run_id, reason="retry")
+                blocked = fixture.engine.approve(run_id, "second", request_number=1)
+                self.assertEqual(blocked["code"], ExitCode.RUN_BLOCKED)
+                self.assertEqual(blocked["status"]["block"]["reason"], reason)
+
+                directory = fixture.store.run_directory(run_id)
+                files = [directory / name for name in ("run.json", "events.jsonl")]
+                before = [path.read_bytes() for path in files]
+                replay = fixture.engine.approve(run_id, "second", request_number=1)
+                self.assertEqual(replay["code"], ExitCode.RUN_BLOCKED)
+                self.assertEqual(replay["status"], blocked["status"])
+                self.assertEqual([path.read_bytes() for path in files], before)
+
 
 if __name__ == "__main__":
     unittest.main()
