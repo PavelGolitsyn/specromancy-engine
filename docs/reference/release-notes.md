@@ -13,6 +13,9 @@
   the saved block (exit code 9) without adding a revision or event.
 - After a transition grant, `status` now points to `run RUN_ID` if advancement
   was interrupted or revalidation failed.
+- A shorter run of backticks or tildes inside a Markdown code fence now stays
+  inside the block. If a required heading appears only there, `validate` reports
+  `invalid-markdown-headings` (exit code 6) and leaves the visit active.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 

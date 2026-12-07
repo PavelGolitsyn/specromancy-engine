@@ -77,6 +77,26 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(check["headings"], {"Evidence": 1})
         self.assertEqual(markdown_heading_counts("Title\n=====\n"), {"Title": 1})
 
+    def test_shorter_fence_cannot_expose_a_required_heading(self) -> None:
+        self.write("````markdown\n```\n# Result\n````\n")
+        self.assert_failure("invalid-markdown-headings", ValidatorConfig("markdown", ("Result",)))
+
+    def test_only_a_matching_fence_resumes_heading_scanning(self) -> None:
+        for marker in ("`", "~"):
+            opener = marker * 4
+            other_marker = "~" if marker == "`" else "`"
+            for candidate, closes in (
+                (marker * 3, False),
+                (other_marker * 4, False),
+                (opener + " text", False),
+                ("    " + opener, False),
+                (opener, True),
+                ("   " + marker * 5 + "\t", True),
+            ):
+                with self.subTest(opener=opener, candidate=candidate):
+                    content = f"{opener}markdown\n{candidate}\n# Result\n"
+                    self.assertEqual(markdown_heading_counts(content), {"Result": 1} if closes else {})
+
     def test_markdown_heading_occurrence_is_configurable(self) -> None:
         self.write("## Evidence\n\n## Evidence\n")
         self.assert_failure(

@@ -165,23 +165,22 @@ def markdown_heading_counts(content: str) -> dict[str, int]:
 
     counts: dict[str, int] = {}
     lines = content.splitlines()
-    in_fence = False
-    fence_character = ""
+    open_fence: str | None = None
     index = 0
     while index < len(lines):
         line = lines[index]
-        stripped = line.lstrip()
-        fence = re.match(r"(`{3,}|~{3,})", stripped)
-        if fence:
-            marker = fence.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_character = marker[0]
-            elif marker[0] == fence_character:
-                in_fence = False
+        fence = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if open_fence is not None:
+            if (
+                fence
+                and fence.group(1).startswith(open_fence)
+                and not line[fence.end():].strip(" \t")
+            ):
+                open_fence = None
             index += 1
             continue
-        if in_fence:
+        if fence:
+            open_fence = fence.group(1)
             index += 1
             continue
         atx = re.match(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", line)
