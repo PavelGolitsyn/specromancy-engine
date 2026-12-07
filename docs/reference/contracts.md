@@ -501,7 +501,9 @@ conflicts. Replays and conflicts leave the revision and event log intact.
 
 Transition approval and advancement remain separate durable operations.
 After an interruption, only a granted transition can resume advancement.
-Revalidation failure records evidence and retains the grant. A matching
+Revalidation failure records evidence and retains the grant. While that grant
+awaits advancement, status reports `specromancy run RUN_ID` as the next
+command. It retries validation before following the approved outcome. A matching
 continuation of a completed transition leaves the successor untouched.
 If a loop limit blocked the approved transition, retrying its exact request
 number returns the saved block (exit 9) without adding a revision or event.

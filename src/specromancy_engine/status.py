@@ -6,6 +6,7 @@ import shlex
 from typing import Any
 
 from ._config.config_models import PipelineConfig
+from ._engine.approvals import approved_record
 from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
 
 
@@ -99,6 +100,8 @@ def next_command(manifest: RunRecord) -> list[str] | None:
             return describe_approval(manifest, pending).get(
                 "approve_command", ["specromancy", "approve", run_id, current["phase_id"]]
             )
+        if approved_record(manifest, current["ordinal"]) is not None:
+            return ["specromancy", "run", run_id]
         return ["specromancy", "request-approval", run_id]
     if manifest["status"] == "paused":
         return ["specromancy", "resume", run_id]

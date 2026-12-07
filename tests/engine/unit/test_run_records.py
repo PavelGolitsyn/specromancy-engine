@@ -243,8 +243,13 @@ class SelectionOutcomeTests(unittest.TestCase):
         self.assertIs(approved_record(value, current), approved)
         self.assertEqual(next_command(value)[1], "approve")
         value["approvals"] = [approved, other]
-        self.assertEqual(next_command(value)[1], "request-approval")
         self.assertIsNone(pending_approval(value, current))
+        self.assertEqual(next_command(value), ["specromancy", "run", value["run_id"]])
+        value["approvals"] = [
+            dict(approved, kind="action"),
+            dict(approved, visit_number=current + 1),
+        ]
+        self.assertEqual(next_command(value)[1], "request-approval")
 
 
 if __name__ == "__main__":
