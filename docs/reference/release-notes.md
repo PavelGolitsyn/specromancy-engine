@@ -16,6 +16,9 @@
 - A shorter run of backticks or tildes inside a Markdown code fence now stays
   inside the block. If a required heading appears only there, `validate` reports
   `invalid-markdown-headings` (exit code 6) and leaves the visit active.
+- If an artifact validator schema uses a `type` array or sets a keyword to
+  `null`, `init` now reports `unsupported-json-schema` (exit code 3) and
+  identifies the offending keyword before creating a run.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 

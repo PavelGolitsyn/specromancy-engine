@@ -454,7 +454,11 @@ Each configured heading is required exactly once by default.
 `heading_occurrence = "at-least-once"` relaxes duplicate handling. JSON
 validators may reference a schema file and support only `type`, `required`,
 `properties`, `items`, `enum`, `pattern`, and `additionalProperties`.
-Unsupported schema keywords make the pipeline invalid at load time.
+All keywords are optional. A declared `type` must be a single JSON type name,
+such as `"integer"` or `"null"`. A declared `required` must be an array of
+unique, non-empty strings. Unsupported keywords and invalid keyword values,
+including an explicit JSON null for any keyword, make the pipeline invalid
+at load time (`unsupported-json-schema`, exit 3).
 
 Validation commands are trusted repository configuration and execute from the
 repository root with the user's permissions. They are argument arrays, never
