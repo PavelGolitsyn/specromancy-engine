@@ -23,6 +23,8 @@
   verification passes, the same notes appear in GitHub Releases.
 - JSON help and error responses now include `schema_version` and `kind`.
   Strict JSON parsers can read diagnostics for non-finite timeout values.
+- Runs can start in repositories with checked-out Git submodules. Mutation
+  checks report changes inside a submodule at its path in the parent repository.
 
 ## Upgrade notes
 

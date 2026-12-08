@@ -10,6 +10,8 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .hashing import sha256_json
+
 
 class GitError(RuntimeError):
     """Git metadata cannot be captured under the pipeline's policy."""
@@ -42,6 +44,10 @@ def capture_repository_snapshot(
             stderr=inside.stderr.strip(),
         )
 
+    return _capture_git_worktree(root, exclude_run_storage=True)
+
+
+def _capture_git_worktree(root: Path, *, exclude_run_storage: bool) -> dict[str, Any]:
     try:
         head_result = _git(root, "rev-parse", "HEAD", text=True)
         branch_result = _git(
@@ -67,6 +73,11 @@ def capture_repository_snapshot(
             "Git could not inspect the repository index",
             stderr=index.stderr.decode("utf-8", "replace").strip(),
         )
+    gitlinks = {
+        entry.split(b"\t", 1)[1]
+        for entry in index.stdout.split(b"\0")
+        if entry.startswith(b"160000 ")
+    }
     files: dict[str, dict[str, Any]] = {}
     for raw in listed.stdout.split(b"\0"):
         if not raw:
@@ -75,7 +86,14 @@ def capture_repository_snapshot(
         normalized = PurePosixPath(path).as_posix()
         if normalized == ".git" or normalized.startswith(".git/"):
             continue
-        if normalized == ".specromancy" or normalized.startswith(".specromancy/"):
+        if exclude_run_storage and (
+            normalized == ".specromancy" or normalized.startswith(".specromancy/")
+        ):
+            continue
+        if raw in gitlinks:
+            record = _submodule_record(root, normalized)
+            if record is not None:
+                files[normalized] = record
             continue
         if not os.path.lexists(root / normalized):
             # Deleted tracked files are represented by their absence and are
@@ -89,6 +107,32 @@ def capture_repository_snapshot(
         "index_sha256": hashlib.sha256(index.stdout).hexdigest(),
         "files": dict(sorted(files.items())),
     }
+
+
+def _submodule_record(root: Path, relative: str) -> dict[str, Any] | None:
+    path = root / relative
+    try:
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return None  # As with other missing tracked paths.
+        if not stat.S_ISDIR(mode) or path.resolve(strict=True) != path:
+            raise ValueError("the checkout must be a directory without symlinks")
+
+        snapshot = None
+        if any(path.iterdir()):
+            # Git also succeeds in ordinary subdirectories of the parent worktree.
+            top = _git(path, "rev-parse", "--show-toplevel", text=False)
+            if top.returncode or top.stdout.removesuffix(b"\n") != os.fsencode(path):
+                raise ValueError("the checkout is not a Git worktree root")
+            snapshot = _capture_git_worktree(path, exclude_run_storage=False)
+        digest = sha256_json(snapshot)
+    except (GitError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise GitError(
+            "git-snapshot-failed", f"cannot snapshot submodule {relative!r}: {exc}",
+            path=relative,
+        ) from exc
+    return {"kind": "submodule", "mode": stat.S_IMODE(mode), "sha256": digest}
 
 
 def compare_snapshots(

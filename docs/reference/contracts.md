@@ -449,6 +449,13 @@ Repository snapshots include every tracked and non-ignored untracked path and
 record file content, mode, and symlink target without following symlinks.
 `.git/` and CLI-owned `.specromancy/` storage are excluded.
 
+A tracked submodule is one path for mutation checks and allowlists. Its
+snapshot covers the checked-out commit, branch, index, and visible file
+contents, including nested submodules. A read-only visit can start with a
+dirty submodule and detects subsequent edits at the submodule path. Empty
+or absent checkouts can stay uninitialized. A populated directory that Git
+cannot identify as its own worktree produces `git-snapshot-failed`.
+
 Markdown validators count headings outside fenced code blocks. A closing
 fence must use the same marker as the opener and be at least as long.
 Each configured heading is required exactly once by default.
