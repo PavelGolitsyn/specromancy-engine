@@ -37,6 +37,72 @@ class GitSnapshotTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def add_submodule(self, parent: Path) -> Path:
+        # Clone the fixture's committed files; all Git traffic stays local.
+        subprocess.run(
+            ["git", "-C", str(parent), "-c", "protocol.file.allow=always",
+             "submodule", "add", "-q", str(self.root), "component"],
+            check=True,
+        )
+        return parent / "component"
+
+    def test_submodule_content_changes_are_reported_at_the_gitlink(self) -> None:
+        component = self.add_submodule(self.root)
+        tracked = component / "dirty.txt"
+        tracked.write_text("already dirty\n")
+        before = capture_repository_snapshot(self.root)
+        (component / "ignored.txt").write_text("ignored\n")
+        enforce_mutation_policy(before, capture_repository_snapshot(self.root), "read-only")
+
+        tracked.write_text("changed again\n")
+        after = capture_repository_snapshot(self.root)
+        with self.assertRaises(GitError) as raised:
+            enforce_mutation_policy(before, after, "read-only")
+        self.assertEqual(raised.exception.details["paths"], ["component"])
+        enforce_mutation_policy(before, after, "allowlist", ("component",))
+        with self.assertRaises(GitError):
+            enforce_mutation_policy(before, after, "allowlist", ("component/dirty.txt",))
+
+    def test_submodule_commit_change_with_identical_files(self) -> None:
+        component = self.add_submodule(self.root)
+        before = capture_repository_snapshot(self.root)
+        subprocess.run(
+            ["git", "-C", str(component), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "next"],
+            check=True,
+        )
+        after = capture_repository_snapshot(self.root)
+        self.assertEqual(compare_snapshots(before, after)["changed"], ["component"])
+        self.assertEqual(before["index_sha256"], after["index_sha256"])
+
+    def test_nested_submodule_visible_files_are_captured(self) -> None:
+        component = self.add_submodule(self.root)
+        nested = self.add_submodule(component)
+        before = capture_repository_snapshot(self.root)
+        (nested / "new.txt").write_text("new\n")
+        after = capture_repository_snapshot(self.root)
+        self.assertEqual(compare_snapshots(before, after)["paths"], ["component"])
+
+    def test_uninitialized_submodule_and_invalid_checkout(self) -> None:
+        component = self.add_submodule(self.root)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "add component"], check=True)
+        before = capture_repository_snapshot(self.root)
+        subprocess.run(
+            ["git", "-C", str(self.root), "submodule", "deinit", "-q", "component"],
+            check=True,
+        )
+        empty = capture_repository_snapshot(self.root)
+        self.assertEqual(compare_snapshots(before, empty)["changed"], ["component"])
+        self.assertEqual(list(component.iterdir()), [])
+        component.rmdir()
+        self.assertNotIn("component", capture_repository_snapshot(self.root)["files"])
+        component.mkdir()
+        (component / "stray.txt").touch()
+        with self.assertRaises(GitError) as raised:
+            capture_repository_snapshot(self.root)
+        self.assertEqual(raised.exception.diagnostic_code, "git-snapshot-failed")
+        self.assertEqual(raised.exception.details["path"], "component")
+
     def test_content_snapshot_detects_dirty_untracked_delete_rename_and_mode(self) -> None:
         (self.root / "dirty.txt").write_text("already dirty\n")
         before = capture_repository_snapshot(self.root)
