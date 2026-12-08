@@ -54,23 +54,25 @@ def validate_schema_definition(schema: Any, *, location: str = "$") -> None:
         raise SchemaDefinitionError(
             f"unsupported schema keyword {unknown[0]!r}", location=location
         )
-    schema_type = schema.get("type")
-    if schema_type is not None and schema_type not in SUPPORTED_JSON_TYPES:
-        raise SchemaDefinitionError(
-            f"unsupported schema type {schema_type!r}", location=f"{location}.type"
-        )
-    required = schema.get("required")
-    if required is not None and (
-        not isinstance(required, list)
-        or any(not isinstance(item, str) or not item for item in required)
-        or len(set(required)) != len(required)
-    ):
-        raise SchemaDefinitionError(
-            "required must be a unique list of non-empty strings",
-            location=f"{location}.required",
-        )
-    properties = schema.get("properties")
-    if properties is not None:
+    if "type" in schema:
+        schema_type = schema["type"]
+        if not isinstance(schema_type, str) or schema_type not in SUPPORTED_JSON_TYPES:
+            raise SchemaDefinitionError(
+                f"unsupported schema type {schema_type!r}", location=f"{location}.type"
+            )
+    if "required" in schema:
+        required = schema["required"]
+        if (
+            not isinstance(required, list)
+            or any(not isinstance(item, str) or not item for item in required)
+            or len(set(required)) != len(required)
+        ):
+            raise SchemaDefinitionError(
+                "required must be a unique list of non-empty strings",
+                location=f"{location}.required",
+            )
+    if "properties" in schema:
+        properties = schema["properties"]
         if not isinstance(properties, Mapping) or any(
             not isinstance(name, str) for name in properties
         ):
@@ -81,8 +83,8 @@ def validate_schema_definition(schema: Any, *, location: str = "$") -> None:
             validate_schema_definition(child, location=f"{location}.properties.{name}")
     if "items" in schema:
         validate_schema_definition(schema["items"], location=f"{location}.items")
-    enum = schema.get("enum")
-    if enum is not None:
+    if "enum" in schema:
+        enum = schema["enum"]
         if not isinstance(enum, list) or not enum:
             raise SchemaDefinitionError(
                 "enum must be a non-empty array", location=f"{location}.enum"
@@ -93,8 +95,8 @@ def validate_schema_definition(schema: Any, *, location: str = "$") -> None:
             raise SchemaDefinitionError(
                 "enum values must be JSON values", location=f"{location}.enum"
             ) from exc
-    pattern = schema.get("pattern")
-    if pattern is not None:
+    if "pattern" in schema:
+        pattern = schema["pattern"]
         if not isinstance(pattern, str):
             raise SchemaDefinitionError(
                 "pattern must be a string", location=f"{location}.pattern"
@@ -105,8 +107,8 @@ def validate_schema_definition(schema: Any, *, location: str = "$") -> None:
             raise SchemaDefinitionError(
                 f"pattern is invalid: {exc}", location=f"{location}.pattern"
             ) from exc
-    additional = schema.get("additionalProperties")
-    if additional is not None and not isinstance(additional, bool):
+    additional = schema.get("additionalProperties", True)
+    if not isinstance(additional, bool):
         if not isinstance(additional, Mapping):
             raise SchemaDefinitionError(
                 "additionalProperties must be a boolean or schema",

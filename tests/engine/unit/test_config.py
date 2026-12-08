@@ -557,14 +557,27 @@ class ConfigTests(unittest.TestCase):
                 phase = PHASE.replace('validator = "file"', f"validator = {value}")
                 self.assertEqual(self.assert_error(document(phase), code).details["field"], field)
 
-    def test_unsupported_json_schema_keyword_is_rejected_at_load(self) -> None:
+    def test_unsupported_json_schemas_are_rejected_at_load(self) -> None:
         schema = self.fixture.path.with_name("result.schema.json")
-        schema.write_text('{"type":"string","minLength":1}', encoding="utf-8")
         phase = PHASE.replace(
             'validator = "file"',
             'validator = { type = "json", path = "result.schema.json" }',
         )
-        self.assert_error(document(phase), "unsupported-json-schema")
+        for definition, location in (
+            ({"type": "string", "minLength": 1}, "$"),
+            ({"type": ["integer", "null"]}, "$.type"),
+            ({"type": None}, "$.type"),
+            ({"type": "object", "required": None}, "$.required"),
+            ({"properties": None}, "$.properties"),
+            ({"items": None}, "$.items"),
+            ({"enum": None}, "$.enum"),
+            ({"properties": {"name": {"pattern": None}}}, "$.properties.name.pattern"),
+            ({"additionalProperties": None}, "$.additionalProperties"),
+        ):
+            with self.subTest(definition=definition):
+                schema.write_text(json.dumps(definition), encoding="utf-8")
+                error = self.assert_error(document(phase), "unsupported-json-schema")
+                self.assertIn(f"at {location}:", str(error))
 
     def test_discovered_and_explicit_repository_roots(self) -> None:
         path = self.fixture.write(document())
