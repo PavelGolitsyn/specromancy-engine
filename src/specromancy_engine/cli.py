@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from .contracts import RESERVED_COMMANDS
+from .contracts import RESERVED_COMMANDS, RESPONSE_SCHEMA_VERSION
 from .actions import render_action_packet
 from ._cli.cli_commands import adapter_command_metadata, command_definitions
 from ._config.config_models import PipelineConfig
@@ -168,7 +168,7 @@ def build_parser(dynamic_phases: Iterable[str] = ()) -> CommandParser:
 
 def _write_payload(payload: dict[str, Any], stream: TextIO, as_json: bool) -> None:
     if as_json:
-        stream.write(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+        stream.write(json.dumps(payload, allow_nan=False, sort_keys=True, separators=(",", ":")))
         stream.write("\n")
         return
     if payload.get("kind") == "action":
@@ -279,6 +279,8 @@ def main(
     if wants_json and ("--help" in raw_args or "-h" in raw_args):
         _write_payload(
             {
+                "schema_version": RESPONSE_SCHEMA_VERSION,
+                "kind": "help",
                 "code": int(ExitCode.SUCCESS),
                 "message": build_parser().format_help(),
             },
@@ -316,15 +318,21 @@ def main(
             _write_payload(payload, output, wants_json)
         return int(payload["code"])
     except SpecromancyError as exc:
-        payload = exc.as_dict()
+        payload = {
+            "schema_version": RESPONSE_SCHEMA_VERSION,
+            "kind": "error",
+            **exc.as_dict(),
+        }
         # Approval, agent-action, and blocked statuses are actionable responses;
         # all other expected failures are errors.
         stream = output if exc.code in ACTIONABLE_CODES else errors
         if wants_json or not (wants_quiet and exc.code in ACTIONABLE_CODES):
             _write_payload(payload, stream, wants_json)
         return int(exc.code)
-    except Exception as exc:  # pragma: no cover - defensive process boundary
+    except Exception as exc:
         payload = {
+            "schema_version": RESPONSE_SCHEMA_VERSION,
+            "kind": "error",
             "code": int(ExitCode.INTERNAL_ERROR),
             "message": "internal Specromancy error",
             "details": {"error": str(exc)},

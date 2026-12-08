@@ -3,6 +3,8 @@
     "exit_code": 5,
     "stdout": "",
     "stderr": {
+      "schema_version": 1,
+      "kind": "error",
       "code": 5,
       "details": {
         "error_code": "unexpected-phase",
@@ -17,6 +19,8 @@
     "exit_code": 5,
     "stdout": "",
     "stderr": {
+      "schema_version": 1,
+      "kind": "error",
       "code": 5,
       "details": {
         "declared": [
@@ -33,6 +37,8 @@
     "exit_code": 6,
     "stdout": "",
     "stderr": {
+      "schema_version": 1,
+      "kind": "error",
       "code": 6,
       "details": {
         "error_code": "missing-output",
@@ -44,6 +50,8 @@
   "stale-approval": {
     "exit_code": 7,
     "stdout": {
+      "schema_version": 1,
+      "kind": "error",
       "code": 7,
       "details": {
         "error_code": "stale-approval",

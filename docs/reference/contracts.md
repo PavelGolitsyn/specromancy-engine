@@ -424,13 +424,14 @@ record.
 | 12 | `INTERNAL_ERROR` | Internal or corrupt-state error |
 | 13 | `RUN_PAUSED` | Run paused at a configured checkpoint |
 
-Human-readable successful and actionable responses use stdout; errors use stderr. With `--json`, every response is exactly one JSON object. Expected errors contain `code`, `message`, and, when relevant, `details`.
+Successful and actionable responses use stdout. Other errors use stderr.
+With `--json`, every response is one JSON object with `schema_version`,
+`kind`, `code`, and `message`. Help uses kind `help`. Errors use kind
+`error` and may include `details`. Non-finite numbers in diagnostics are
+represented by the strings `"inf"`, `"-inf"`, and `"nan"`.
 
-Successful and actionable JSON responses use response schema version 1 and
-contain stable `schema_version`, `kind`, `code`, and `message` keys. An
-actionable phase response additionally contains `action`; approval boundaries
-contain `approval` and `status`; paused, read-only, and terminal responses
-contain `status`.
+A phase action includes `action`. An approval request includes `approval` and
+`status`. Paused, read-only, and terminal workflow responses include `status`.
 
 An action packet uses schema version 1 and contains stable keys for `run_id`,
 `visit_id`, `visit_attempt`, `visit_status`, `phase`, `skill`, `inputs`,
