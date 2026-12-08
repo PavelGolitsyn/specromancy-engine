@@ -115,6 +115,8 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(code, ExitCode.USAGE_ERROR)
         self.assertEqual(stdout.getvalue(), "")
         payload = json.loads(stderr.getvalue())
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["kind"], "error")
         self.assertEqual(payload["code"], ExitCode.USAGE_ERROR)
         self.assertIsInstance(payload["message"], str)
         self.assertIn("details", payload)
@@ -126,5 +128,22 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(code, ExitCode.SUCCESS)
         self.assertEqual(stderr.getvalue(), "")
         payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["kind"], "help")
         self.assertEqual(payload["code"], ExitCode.SUCCESS)
         self.assertIn("request-approval", payload["message"])
+
+    def test_json_internal_error_uses_error_envelope(self) -> None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("specromancy_engine.cli.load_registry", side_effect=RuntimeError("unexpected")):
+            code = main(fixture_arguments("--json", "init", "request"), stdout=stdout, stderr=stderr)
+
+        self.assertEqual(code, ExitCode.INTERNAL_ERROR)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(json.loads(stderr.getvalue()), {
+            "schema_version": 1,
+            "kind": "error",
+            "code": 12,
+            "message": "internal Specromancy error",
+            "details": {"error": "unexpected"},
+        })

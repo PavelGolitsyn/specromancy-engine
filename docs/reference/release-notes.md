@@ -21,6 +21,8 @@
   identifies the offending keyword before creating a run.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
+- JSON help and error responses now include `schema_version` and `kind`.
+  Strict JSON parsers can read diagnostics for non-finite timeout values.
 
 ## Upgrade notes
 

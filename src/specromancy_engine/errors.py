@@ -2,10 +2,29 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from .exit_codes import ExitCode
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, Path):
+        return str(value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return isoformat()
+    return repr(value)
 
 
 class SpecromancyError(Exception):
@@ -20,7 +39,7 @@ class SpecromancyError(Exception):
         super().__init__(message)
         self.code = ExitCode(code)
         self.message = message
-        self.details = dict(details) if details is not None else None
+        self.details = _json_value(details) if details is not None else None
 
     def as_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {

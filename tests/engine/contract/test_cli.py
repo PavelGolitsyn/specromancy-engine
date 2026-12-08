@@ -106,6 +106,24 @@ class CliContractTests(unittest.TestCase):
         resumed = self.command("resume", run_id)
         self.assertEqual(resumed.returncode, ExitCode.SUCCESS)
 
+    def test_nonfinite_timeout_has_a_strict_json_diagnostic(self) -> None:
+        graph = self.pipeline.read_text(encoding="utf-8")
+        for value in ("inf", "-inf", "nan"):
+            with self.subTest(value=value):
+                command = f'commands = [{{argv = ["check"], timeout_seconds = {value}}}]'
+                self.pipeline.write_text(
+                    graph.replace("max_visits = 1", command), encoding="utf-8"
+                )
+                result = self.command("init", "Invalid timeout")
+                self.assertEqual(result.returncode, ExitCode.INVALID_PIPELINE)
+                self.assertEqual(result.stdout, "")
+                payload = json.loads(result.stderr, parse_constant=self.fail)
+                self.assertEqual(payload["schema_version"], 1)
+                self.assertEqual(payload["kind"], "error")
+                self.assertEqual(payload["code"], result.returncode)
+                self.assertEqual(payload["details"]["error_code"], "invalid-command-timeout")
+                self.assertEqual(payload["details"]["value"], value)
+
     def test_generic_phase_and_run_commands_stop_at_agent_boundary(self) -> None:
         first = json.loads(self.command("init", "Generic phase").stdout)
         run_id = first["action"]["run_id"]
@@ -151,6 +169,8 @@ class CliContractTests(unittest.TestCase):
                         self.assertEqual(result.returncode, ExitCode.INTERNAL_ERROR)
                         self.assertEqual(result.stdout, "")
                         self.assertEqual(json.loads(result.stderr), {
+                            "schema_version": 1,
+                            "kind": "error",
                             "code": 12,
                             "message": message,
                             "details": {"error_code": "corrupt-run", "run_id": run_id},

@@ -117,11 +117,12 @@ without writing. See [Adapter generation](contracts.md#adapter-generation).
 
 ## JSON and exit codes
 
-With `--json`, responses have stable `schema_version`, `kind`, `code`, and
-`message` fields. Actionable responses include `action`; approval responses
-include `approval` and `status`; terminal and read-only responses include
-`status`. Expected errors include `details.error_code` where a stable diagnostic
-is available.
+With `--json`, every response is one JSON object with `schema_version`,
+`kind`, `code`, and `message`. Help uses kind `help` and errors use kind
+`error`. A phase action includes `action`. An approval request includes
+`approval` and `status`. Terminal and read-only workflow responses include
+`status`. Expected errors include `details.error_code` where a stable
+diagnostic is available.
 
 | Code | Meaning |
 | ---: | --- |
