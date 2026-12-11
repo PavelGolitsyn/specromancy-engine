@@ -31,7 +31,9 @@ specromancy validate RUN_ID PHASE
 ```
 
 - `init DESCRIPTION --pipeline ID` creates a run, immutable request artifact, and pending
-  first visit. `--description-file PATH` reads the request from UTF-8 input.
+  first visit. To pass a description beginning with a dash, place it after
+  `--`, as in `specromancy init --pipeline implementation -- "--help"`.
+  `--description-file PATH` reads the request from UTF-8 input.
   Relative description-file paths resolve from the selected consumer root.
   This copies request content; it does not introduce arbitrary file selectors
   for phase inputs. See the [complete walkthrough](../../examples/release-documentation/README.md).

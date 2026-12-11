@@ -41,6 +41,12 @@ class PipelineCLICase(unittest.TestCase):
 
 
 class WorkflowOnlyContractTests(PipelineCLICase):
+    @unittest.skipIf(sys.version_info < (3, 12), "argparse rejects -- before a subcommand")
+    def test_parent_terminators_preserve_nested_adapter_options(self) -> None:
+        result = self.invoke("--", "adapters", "--", "generate", "--json")
+        self.assertEqual(result.returncode, ExitCode.SUCCESS, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["kind"], "adapters")
+
     def test_discovery_and_action_identify_the_same_canonical_procedure(self) -> None:
         source = self.root / "workflow/skills/compose/SKILL.md"
         source.write_text(source.read_text().replace("Follow the action packet.", "Read [notes](notes.md)."))
@@ -260,6 +266,38 @@ class MultiPipelineContractTests(PipelineCLICase):
         self.assertEqual(code, ExitCode.SUCCESS, payload)
         code, payload = self.command("init", "Inline", "--description-file", "request.md", "--pipeline", "alpha")
         self.assertEqual(code, ExitCode.USAGE_ERROR, payload)
+
+    def test_init_treats_flags_after_terminator_as_request_text(self) -> None:
+        for description in ("--help", "-h", "--json", "--quiet"):
+            with self.subTest(description=description):
+                arguments = ("init", "--pipeline", "alpha", "--", description)
+                code, payload = self.command(*arguments)
+                self.assertEqual(code, ExitCode.AGENT_ACTION_REQUIRED, payload)
+                request = Path(payload["action"]["inputs"][0]["absolute_path"])
+                self.assertEqual(request.read_text(encoding="utf-8"), description + "\n")
+
+                result = self.invoke(*arguments)
+                self.assertEqual(result.returncode, ExitCode.AGENT_ACTION_REQUIRED, result.stderr)
+                self.assertIn("\nRun: ", result.stdout)
+
+    @unittest.skipIf(sys.version_info < (3, 12), "argparse rejects -- before a subcommand")
+    def test_root_terminator_preserves_init_options(self) -> None:
+        arguments = ("--", "init", "--pipeline", "alpha")
+        for request_args in (("draft",), ("--", "--help")):
+            with self.subTest(request_args=request_args):
+                result = self.invoke(*arguments, "--json", *request_args)
+                self.assertEqual(result.returncode, ExitCode.AGENT_ACTION_REQUIRED, result.stderr)
+                payload = json.loads(result.stdout)
+                request = Path(payload["action"]["inputs"][0]["absolute_path"])
+                self.assertEqual(request.read_text(encoding="utf-8"), request_args[-1] + "\n")
+
+        result = self.invoke(*arguments, "--quiet", "draft")
+        self.assertEqual(result.returncode, ExitCode.AGENT_ACTION_REQUIRED, result.stderr)
+        self.assertEqual(result.stdout, "")
+
+        result = self.invoke(*arguments, "--json", "--help")
+        self.assertEqual(result.returncode, ExitCode.SUCCESS, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["kind"], "help")
 
     def test_status_distinguishes_invalid_and_missing_run_ids(self) -> None:
         for run_id, code, message in (
