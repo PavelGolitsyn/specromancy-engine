@@ -9,7 +9,7 @@ from .._config.config_loader import load_pipeline
 from .._config.config_models import PipelineConfig
 from ..errors import UsageError
 from ..registry import PipelineRegistry
-from ..run_store import RunStore
+from ..run_store import RunStore, validate_run_id
 
 
 def selected_pipeline(
@@ -21,7 +21,11 @@ def selected_pipeline(
             raise UsageError("init requires --pipeline ID; there is no default pipeline")
         return registry.load(selector)
 
-    saved = RunStore(root).load(arguments.run_id, verify_artifacts=False)["pipeline"]
+    try:
+        run_id = validate_run_id(arguments.run_id)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from exc
+    saved = RunStore(root).load(run_id, verify_artifacts=False)["pipeline"]
     path = root / saved["path"]
     if selector is not None and selector != saved["id"]:
         raise UsageError("--pipeline must match the run's recorded pipeline ID")
