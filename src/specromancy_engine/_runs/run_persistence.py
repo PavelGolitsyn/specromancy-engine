@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..hashing import sha256_json
+from ..hashing import canonical_json_bytes, sha256_json
 from ..locking import RunLock
 from .run_errors import RunCorruptionError
 from .run_records import EVENT_SCHEMA_VERSION, EventRecord, RunRecord
@@ -113,29 +113,23 @@ class RunPersistence:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def _append_event(self, directory: Path, event: EventRecord) -> None:
+    @staticmethod
+    def _encode_event(event: EventRecord) -> bytes:
         run_validation.validate_event(event, event["run_id"])
+        return canonical_json_bytes(event) + b"\n"
+
+    def _append_event(self, directory: Path, run_id: str, event_line: bytes) -> None:
         path = directory / "events.jsonl"
-        payload = (
-            json.dumps(
-                event,
-                ensure_ascii=False,
-                allow_nan=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            + "\n"
-        ).encode("utf-8")
         self._fault("before-event-append")
         try:
             with path.open("ab") as stream:
-                stream.write(payload)
+                stream.write(event_line)
                 stream.flush()
                 os.fsync(stream.fileno())
         except OSError as exc:
             raise RunCorruptionError(
                 "could not append the run audit event",
-                run_id=event["run_id"],
+                run_id=run_id,
                 details={"path": str(path), "error": str(exc)},
             ) from exc
         self._fault("after-event-append")
@@ -211,7 +205,7 @@ class RunPersistence:
                     "previous_manifest_revision": last_revision,
                 },
             )
-            self._append_event(directory, event)
+            self._append_event(directory, manifest["run_id"], self._encode_event(event))
             events.append(event)
             return events
         raise RunCorruptionError(
@@ -264,7 +258,6 @@ class RunPersistence:
         """
         run_id = manifest["run_id"]
         run_validation.validate_manifest(manifest, run_id)
-        self._write_manifest_atomic(directory, manifest)
         event = self._event(
             manifest,
             sequence=len(events) + 1,
@@ -272,7 +265,9 @@ class RunPersistence:
             visit_number=visit_number,
             payload=payload,
         )
-        self._append_event(directory, event)
+        event_line = self._encode_event(event)
+        self._write_manifest_atomic(directory, manifest)
+        self._append_event(directory, run_id, event_line)
 
     def _event(
         self,
