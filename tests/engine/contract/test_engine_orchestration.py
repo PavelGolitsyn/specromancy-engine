@@ -19,6 +19,33 @@ from tests.engine.contract.test_safety import SafetyFixture, phase
 
 
 class EngineOrchestrationContractTests(unittest.TestCase):
+    def test_validation_retry_checks_recorded_outcome_with_successor_pending(self) -> None:
+        routes = phase("collect", target="publish") + (
+            '[[phases.transitions]]\noutcome = "alternate"\ntarget = "publish"\n'
+        )
+        publish = phase("publish").replace('outcome = "next"', 'outcome = "done"')
+        fixture = SafetyFixture(routes + publish, terminal="done")
+        self.addCleanup(fixture.close)
+        run_id = fixture.start()
+        fixture.output(run_id)
+        advanced = fixture.engine.validate(run_id, "collect", outcome="next")
+        directory = fixture.store.run_directory(run_id)
+        manifest, events = directory / "run.json", directory / "events.jsonl"
+        before = manifest.read_bytes(), events.read_bytes()
+
+        for outcome in ("next", None):
+            replay = fixture.engine.validate(run_id, "collect", outcome=outcome)
+            self.assertEqual(replay["code"], ExitCode.AGENT_ACTION_REQUIRED)
+            self.assertEqual(replay["action"], advanced["action"])
+        for phase_id in ("collect", None):
+            with self.assertRaises(EngineError) as raised:
+                fixture.engine.validate(run_id, phase_id, outcome="alternate")
+            self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+            self.assertEqual(raised.exception.diagnostic_code, "visit-already-completed")
+            self.assertEqual(raised.exception.details["recorded_outcome"], "next")
+            self.assertEqual(raised.exception.details["requested_outcome"], "alternate")
+        self.assertEqual((manifest.read_bytes(), events.read_bytes()), before)
+
     def test_approval_command_order_and_interrupted_grant_retries(self) -> None:
         command = json.dumps([
             sys.executable, "-c",
