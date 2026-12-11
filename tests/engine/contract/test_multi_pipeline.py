@@ -41,9 +41,15 @@ class PipelineCLICase(unittest.TestCase):
 
 
 class WorkflowOnlyContractTests(PipelineCLICase):
-    @unittest.skipIf(sys.version_info < (3, 12), "argparse rejects -- before a subcommand")
     def test_parent_terminators_preserve_nested_adapter_options(self) -> None:
         result = self.invoke("--", "adapters", "--", "generate", "--json")
+        if sys.version_info < (3, 12):
+            self.assertEqual(result.returncode, ExitCode.USAGE_ERROR, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("invalid choice: '--'", result.stderr)
+            self.assertFalse((self.root / "adapters/manifest.json").exists())
+            return
+
         self.assertEqual(result.returncode, ExitCode.SUCCESS, result.stderr)
         self.assertEqual(json.loads(result.stdout)["kind"], "adapters")
 
@@ -280,9 +286,16 @@ class MultiPipelineContractTests(PipelineCLICase):
                 self.assertEqual(result.returncode, ExitCode.AGENT_ACTION_REQUIRED, result.stderr)
                 self.assertIn("\nRun: ", result.stdout)
 
-    @unittest.skipIf(sys.version_info < (3, 12), "argparse rejects -- before a subcommand")
     def test_root_terminator_preserves_init_options(self) -> None:
         arguments = ("--", "init", "--pipeline", "alpha")
+        if sys.version_info < (3, 12):
+            result = self.invoke(*arguments, "--json", "--", "--help")
+            self.assertEqual(result.returncode, ExitCode.USAGE_ERROR, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("invalid choice: '--'", result.stderr)
+            self.assertFalse((self.root / ".specromancy/runs").exists())
+            return
+
         for request_args in (("draft",), ("--", "--help")):
             with self.subTest(request_args=request_args):
                 result = self.invoke(*arguments, "--json", *request_args)
