@@ -11,6 +11,7 @@ from typing import Any
 from .config_fields import FieldContext, IDENTIFIER_PATTERN, _safe_declared_path
 from .config_models import PhaseConfig, TransitionConfig, ValidationCommand, ValidatorConfig
 from ..contracts import RESERVED_COMMANDS
+from ..hashing import normalize_relative_path
 from ..schema_validation import SchemaDefinitionError, load_json_schema
 
 
@@ -18,7 +19,7 @@ MUTATION_POLICIES = frozenset({"read-only", "repository-write", "allowlist"})
 VALIDATOR_TYPES = frozenset({"markdown", "json", "file"})
 
 
-def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
+def parse_phase(context: FieldContext, value: Any, artifact_pattern: str) -> PhaseConfig:
     raw = context.require_mapping(value, "phases")
     phase_id = context.require_identifier(raw.get("id"), "id")
     allowed = {
@@ -60,8 +61,11 @@ def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
     output_name = context.require_string(
         raw.get("output_name"), "output_name", phase=phase_id
     )
-    _validate_output_pattern(
+    rendered_name = _validate_output_pattern(
         output_name, "output_name", context.fail, phase=phase_id
+    )
+    _validate_output_pattern(
+        artifact_pattern, "artifact_pattern", context.fail, phase=phase_id, output_name=rendered_name
     )
     output_template_raw = raw.get("output_template")
     output_template: str | None = None
@@ -373,9 +377,9 @@ def _validate_output_pattern(
     field: str,
     fail: Any,
     *,
-    phase: str | None = None,
+    phase: str,
     output_name: str = "output.md",
-) -> None:
+) -> str:
     allowed_fields = {"visit", "phase", "output_name"}
     try:
         parsed = tuple(string.Formatter().parse(pattern))
@@ -384,7 +388,7 @@ def _validate_output_pattern(
                 raise ValueError(f"unknown placeholder {name!r}")
             if conversion:
                 raise ValueError("conversions are not supported")
-        rendered = pattern.format(visit=1, phase=phase or "phase", output_name=output_name)
+        rendered = pattern.format(visit=1, phase=phase, output_name=output_name)
     except (KeyError, IndexError, ValueError) as exc:
         fail(
             "invalid-output-pattern",
@@ -394,14 +398,18 @@ def _validate_output_pattern(
             value=pattern,
             remediation="use only {visit}, {phase}, and {output_name} placeholders",
         )
-    if not _safe_declared_path(rendered):
+    try:
+        if any(character in rendered for character in "*?["):
+            raise ValueError("glob characters are not supported")
+        return normalize_relative_path(rendered)
+    except ValueError as exc:
         fail(
             "unsafe-output-path",
-            f"{field} can resolve outside a run directory",
+            f"{field} renders an invalid output path: {exc}",
             phase=phase,
             field=field,
             value=pattern,
-            remediation="use a relative output path without parent segments",
+            remediation="use a normalized relative file path without glob characters",
         )
 
 

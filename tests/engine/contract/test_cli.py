@@ -106,6 +106,26 @@ class CliContractTests(unittest.TestCase):
         resumed = self.command("resume", run_id)
         self.assertEqual(resumed.returncode, ExitCode.SUCCESS)
 
+    def test_init_rejects_non_normalized_output_paths_before_creating_a_run(self) -> None:
+        graph = self.pipeline.read_text(encoding="utf-8")
+        for artifact_pattern, output_name, field in (
+            ("artifacts//{output_name}", "{visit:03}-result.md", "artifact_pattern"),
+            ("artifacts/{output_name}", "./result.md", "output_name"),
+            ("artifacts/{output_name:.1}/result.md", ".hidden", "artifact_pattern"),
+        ):
+            with self.subTest(artifact_pattern=artifact_pattern, output_name=output_name):
+                self.pipeline.write_text(
+                    graph.replace("artifacts/{visit:03}-{phase}.md", artifact_pattern)
+                    .replace("{visit:03}-result.md", output_name),
+                    encoding="utf-8",
+                )
+                result = self.command("init", "Invalid output path")
+                self.assertEqual(result.returncode, ExitCode.INVALID_PIPELINE, result.stderr)
+                details = json.loads(result.stderr)["details"]
+                self.assertEqual(details["error_code"], "unsafe-output-path")
+                self.assertEqual(details["field"], field)
+                self.assertFalse((self.root / ".specromancy/runs").exists())
+
     def test_nonfinite_timeout_has_a_strict_json_diagnostic(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")
         for value in ("inf", "-inf", "nan"):

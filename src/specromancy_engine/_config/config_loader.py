@@ -11,7 +11,7 @@ from typing import Any
 from .config_errors import PipelineConfigError
 from .config_fields import FieldContext
 from .config_models import PipelineConfig
-from .config_phase_parser import _validate_output_pattern, parse_phase
+from .config_phase_parser import parse_phase
 from .config_serialization import _canonical_document, _encode_canonical_document
 from .skill_sources import SkillBindings
 from ..graph import validate_graph
@@ -74,9 +74,6 @@ class _Loader(FieldContext):
                 value=allow_non_git,
                 remediation="use true or false",
             )
-        _validate_output_pattern(
-            artifact_pattern, "artifact_pattern", self.fail, output_name="output.md"
-        )
         raw_phases = raw.get("phases")
         if not isinstance(raw_phases, list) or not raw_phases:
             self.fail(
@@ -86,7 +83,7 @@ class _Loader(FieldContext):
                 value=raw_phases,
                 remediation="declare one or more [[phases]] tables",
             )
-        phases = tuple(parse_phase(self, item) for item in raw_phases)
+        phases = tuple(parse_phase(self, item, artifact_pattern) for item in raw_phases)
         bindings = adapter_bindings if adapter_bindings is not None else SkillBindings()
         bindings.bind_graph(self, phases)
         if adapter_bindings is None:

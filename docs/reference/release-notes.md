@@ -1,5 +1,8 @@
 # Changes since 0.1.4
 
+- `init` now reports a non-normalized output path such as
+  `artifacts//{output_name}` as a configuration error (exit code 3) before
+  creating a run.
 - While the next phase awaits agent action, retrying `validate` for the
   previous phase with a different `--outcome` now reports
   `visit-already-completed` (exit code 5) and preserves the recorded route.
