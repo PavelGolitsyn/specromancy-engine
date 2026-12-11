@@ -110,9 +110,6 @@ and repeats the affected full-suite and distribution gates for selective output.
 - Preserve original compatibility evidence. Record deliberate generator/source
   contract changes explicitly, and keep new expectations separate from legacy
   captures. Record actual verification and deviations before marking completion.
-- Coordinate overlapping path/packaging changes with the separate
-  [Windows plan](../windows-support/README.md) if it has advanced. This plan does
-  not implement or claim new platform support.
 
 ### Planning evidence and scope
 
