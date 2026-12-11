@@ -201,6 +201,28 @@ class PersistenceProtocolTests(unittest.TestCase):
             self.assertEqual(self.files(directory), before)
             self.assertEqual(RunStore(fixture.root).load(RUN_ID)["revision"], 1)
 
+    def test_rejected_event_leaves_mutation_uncommitted(self):
+        for kwargs, error in (
+            ({"visit_number": 0}, RunCorruptionError),
+            ({"payload": {"value": float("nan")}}, ValueError),
+        ):
+            with self.subTest(kwargs=kwargs):
+                fixture = self.fixture()
+                store = RunStore(fixture.root)
+                original = store.create(fixture.pipeline, "request", run_id=RUN_ID)
+                directory = store.run_directory(RUN_ID)
+                before = self.files(directory)
+
+                with self.assertRaises(error):
+                    store.mutate(
+                        RUN_ID, "test-mutation",
+                        lambda record: record.update(block_reason="test"), **kwargs,
+                    )
+
+                self.assertEqual(self.files(directory), before)
+                self.assertEqual(RunStore(fixture.root).load(RUN_ID), original)
+                self.assertEqual(self.files(directory), before)
+
     def test_advancing_clock_and_idempotent_operations_preserve_timing(self):
         fixture = self.fixture()
         now = datetime(2026, 9, 25, 12, tzinfo=timezone.utc)

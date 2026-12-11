@@ -341,9 +341,11 @@ dictionaries; record annotations neither construct defaults nor validate
 external data. Generation accepts injected clocks and zero-argument or sized
 random sources, and timestamp formatting remains UTC with microseconds and `Z`.
 
-`run.json` is the validated current snapshot. Each mutation increments its
-`revision`, atomically replaces the file, and appends an `events.jsonl` record
-that contains the revision and canonical manifest hash. If interruption occurs
+`run.json` is the validated current snapshot. The store validates and encodes
+the proposed audit event before replacing the snapshot. If validation or encoding fails,
+a consistent run retains its previous manifest and event log. Each successful
+mutation increments the `revision`, atomically replaces the file, and appends an
+`events.jsonl` record containing the revision and canonical manifest hash. If interruption occurs
 after replacement but before the event append, the next load appends a
 `recovery` event. A malformed manifest, a malformed event, a non-contiguous
 event sequence, or any other manifest/event disagreement is corrupt state and
