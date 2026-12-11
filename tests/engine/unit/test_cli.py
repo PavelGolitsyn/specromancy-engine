@@ -147,3 +147,13 @@ class ParserTests(unittest.TestCase):
             "message": "internal Specromancy error",
             "details": {"error": "unexpected"},
         })
+
+    def test_value_error_loading_a_valid_run_id_is_an_internal_error(self) -> None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("specromancy_engine.run_store.RunStore.load", side_effect=ValueError("load failed")):
+            code = main(fixture_arguments("--json", "status", "20260101T000000Z-00000000"),
+                        stdout=stdout, stderr=stderr)
+
+        self.assertEqual(code, ExitCode.INTERNAL_ERROR)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(json.loads(stderr.getvalue())["details"]["error"], "load failed")

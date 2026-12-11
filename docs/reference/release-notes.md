@@ -1,5 +1,6 @@
 # Changes since 0.1.4
 
+- Commands that take a run ID now report malformed IDs as usage errors (exit code 2).
 - Runs with Unicode line or paragraph separators in event text, such as
   `block --details`, can now be read and resumed without a false corruption error.
 - `validate` now seals only the output bytes that passed the artifact check.

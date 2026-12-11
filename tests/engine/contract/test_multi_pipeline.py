@@ -25,11 +25,14 @@ class PipelineCLICase(unittest.TestCase):
         self.fixture.close()
 
     def command(self, *arguments: str) -> tuple[int, dict]:
-        result = subprocess.run(
-            [sys.executable, "-m", "specromancy_engine", "--root", str(self.root), "--json", *arguments],
+        result = self.invoke("--json", *arguments)
+        return result.returncode, json.loads(result.stdout or result.stderr)
+
+    def invoke(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "specromancy_engine", "--root", str(self.root), *arguments],
             cwd=ROOT, capture_output=True, text=True, check=False,
         )
-        return result.returncode, json.loads(result.stdout or result.stderr)
 
     def initialize(self, pipeline_id: str) -> dict:
         code, payload = self.command("init", "Record evidence", "--pipeline", pipeline_id)
@@ -258,9 +261,38 @@ class MultiPipelineContractTests(PipelineCLICase):
         code, payload = self.command("init", "Inline", "--description-file", "request.md", "--pipeline", "alpha")
         self.assertEqual(code, ExitCode.USAGE_ERROR, payload)
 
-    def test_missing_registry_and_corrupt_or_missing_run_are_reported(self) -> None:
-        code, payload = self.command("status", "20261003T000000Z-00000000")
-        self.assertEqual(code, ExitCode.NOT_FOUND, payload)
+    def test_status_distinguishes_invalid_and_missing_run_ids(self) -> None:
+        for run_id, code, message in (
+            ("invalid-run", ExitCode.USAGE_ERROR, "invalid run ID"),
+            ("20261301T000000Z-00000000", ExitCode.USAGE_ERROR, "invalid run ID timestamp"),
+            ("20260101T000000Z-00000000", ExitCode.NOT_FOUND, "run not found"),
+        ):
+            with self.subTest(run_id=run_id):
+                result = self.invoke("--json", "status", run_id)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, "")
+                payload = json.loads(result.stderr)
+                self.assertEqual(payload["kind"], "error")
+                self.assertEqual(payload["code"], code)
+                self.assertIn(message, payload["message"])
+                self.assertIn(run_id, payload["message"])
+                if code == ExitCode.NOT_FOUND:
+                    self.assertEqual(payload["details"]["error_code"], "run-not-found")
+
+    def test_existing_run_commands_reject_malformed_ids(self) -> None:
+        run_id = "invalid-run"
+        for arguments in (
+            ("phase", run_id, "compose"), ("compose", run_id), ("validate", run_id),
+            ("approve", run_id, "compose"), ("decline", run_id, "compose", "--request", "1"),
+            ("request-approval", run_id), ("block", run_id), ("resume", run_id), ("run", run_id),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.invoke(*arguments)
+                self.assertEqual(result.returncode, ExitCode.USAGE_ERROR, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr.strip(), f"invalid run ID: {run_id!r}")
+
+    def test_missing_registry_and_corrupt_run_are_reported(self) -> None:
         action = self.initialize("alpha")
         manifest = self.root / ".specromancy/runs" / action["run_id"] / "run.json"
         # Deliberately tamper only with test-owned state to exercise corruption.
