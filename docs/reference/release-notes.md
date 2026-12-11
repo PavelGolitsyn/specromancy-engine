@@ -1,5 +1,10 @@
 # Changes since 0.1.4
 
+- While the next phase awaits agent action, retrying `validate` for the
+  previous phase with a different `--outcome` now reports
+  `visit-already-completed` (exit code 5) and preserves the recorded route.
+  A retry with the recorded outcome or with no `--outcome` still returns the
+  pending phase's action packet (exit code 8).
 - `init` now accepts `--help`, `-h`, `--json`, and `--quiet` as literal request
   text after `--`.
 - `RunStore.mutate` now rejects invalid audit events before committing the mutation.

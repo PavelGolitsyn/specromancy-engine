@@ -53,6 +53,11 @@ specromancy validate RUN_ID PHASE
   `--outcome` is required when more than one non-blocking outcome is possible.
   Omit it when there is only one successful outcome. Use `block` with a declared
   stop reason for blocking; `--outcome blocked` is not a validation route.
+  While the run awaits an agent for the pending successor, retrying validation
+  of the previous phase with its recorded outcome or with no outcome returns
+  the successor action packet (exit 8). A different explicit outcome returns
+  `visit-already-completed` (exit 5) with the recorded and requested outcomes.
+  Both retries preserve the saved transition.
 - `run RUN_ID` performs deterministic CLI work until the next agent, pause,
   approval, block, failure, or terminal boundary. It never launches a harness.
 

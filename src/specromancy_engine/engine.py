@@ -147,6 +147,17 @@ class Engine:
             if previous is not None and previous["status"] == "completed" and (
                 phase_id is None or phase_id == previous["phase_id"]
             ):
+                recorded = previous["chosen_outcome"]
+                if outcome is not None and outcome != recorded:
+                    raise EngineError(
+                        ExitCode.ILLEGAL_TRANSITION,
+                        f"phase {previous['phase_id']!r} already recorded outcome {recorded!r}, "
+                        f"but the retry requested {outcome!r}. Phase {visit['phase_id']!r} is pending.",
+                        "visit-already-completed",
+                        visit_number=previous["ordinal"],
+                        recorded_outcome=recorded,
+                        requested_outcome=outcome,
+                    )
                 return responses.action_response(
                     self.pipeline,
                     manifest,
