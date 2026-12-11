@@ -259,6 +259,36 @@ def _initial_arguments(raw_args: Sequence[str]) -> argparse.Namespace:
     return build_parser().parse_args(raw_args)
 
 
+def _option_arguments(raw_args: list[str]) -> list[str]:
+    if "--" not in raw_args:
+        return raw_args
+
+    # PARSER matches argparse's subcommand boundary, including a parent-level
+    # "--" before the command and any separate "--" passed to the child.
+    probe = CommandParser(add_help=False)
+    _add_common_options(probe)
+    probe.add_argument("command", nargs=argparse.PARSER)
+    options: list[str] = []
+    remaining = raw_args
+    while "--" in remaining:
+        try:
+            scope, _ = probe.parse_known_args(remaining)
+        except UsageError:
+            break
+        command, *command_args = scope.command
+        if command == "--":
+            # Python 3.11 reads a parent terminator as the subcommand itself.
+            break
+        options.extend(remaining[:-len(scope.command)])
+        remaining = command_args
+        if command != "adapters":
+            break
+
+    if "--" in remaining:
+        remaining = remaining[:remaining.index("--")]
+    return options + remaining
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -270,13 +300,15 @@ def main(
     raw_args = list(sys.argv[1:] if argv is None else argv)
     output = sys.stdout if stdout is None else stdout
     errors = sys.stderr if stderr is None else stderr
-    wants_json = "--json" in raw_args
-    wants_quiet = "--quiet" in raw_args
+    option_args = _option_arguments(raw_args)
+    wants_json = "--json" in option_args
+    wants_quiet = "--quiet" in option_args
+    wants_help = "--help" in option_args or "-h" in option_args
 
     # argparse renders help and raises SystemExit before returning a namespace.
     # Handle JSON help at the process boundary so --json still keeps its
     # one-object guarantee. Human-readable help retains argparse's normal form.
-    if wants_json and ("--help" in raw_args or "-h" in raw_args):
+    if wants_json and wants_help:
         _write_payload(
             {
                 "schema_version": RESPONSE_SCHEMA_VERSION,
@@ -290,7 +322,7 @@ def main(
         return int(ExitCode.SUCCESS)
 
     try:
-        if any(arg in {"-h", "--help"} for arg in raw_args):
+        if wants_help:
             build_parser().parse_args(raw_args)
             return int(ExitCode.SUCCESS)
         arguments = _initial_arguments(raw_args)

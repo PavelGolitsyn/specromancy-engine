@@ -1,5 +1,7 @@
 # Changes since 0.1.4
 
+- `init` now accepts `--help`, `-h`, `--json`, and `--quiet` as literal request
+  text after `--`.
 - `RunStore.mutate` now rejects invalid audit events before committing the mutation.
 - Commands that take a run ID now report malformed IDs as usage errors (exit code 2).
 - Runs with Unicode line or paragraph separators in event text, such as
