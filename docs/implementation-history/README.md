@@ -4,6 +4,7 @@
 - [Engine refactoring plan and completion evidence](refactoring/README.md)
 - [0.1.0 packaging and namespace implementation](migration/README.md)
 - [0.1.0 metadata and documentation correction](initial-release-baseline.md)
+- [Native Windows support implementation plan](windows-support/README.md)
 
 Implementation, refactoring, and packaging/namespace migration are all parts of
 the 0.1.0 implementation. The `migration/` directory records the source-layout,
