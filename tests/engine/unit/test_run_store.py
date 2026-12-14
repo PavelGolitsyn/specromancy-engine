@@ -9,7 +9,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from specromancy_engine.artifacts import ArtifactError, resolve_input_reference
+from specromancy_engine.artifacts import ArtifactError, render_output_path, resolve_input_reference
 from specromancy_engine.config import PipelineConfigError, load_pipeline
 from specromancy_engine.hashing import sha256_json
 from specromancy_engine.locking import LockHeldError
@@ -242,6 +242,25 @@ class RunStoreTests(unittest.TestCase):
         self.assertEqual(manifest, before)
         self.assertEqual({p.relative_to(directory): p.read_bytes()
                           for p in directory.rglob("*") if p.is_file()}, files_before)
+
+    def test_only_the_final_run_relative_output_path_is_reserved(self) -> None:
+        graph = PIPELINE.replace(
+            "artifacts/{visit:03}-{phase}.md", "reports/{output_name}",
+        ).replace("{visit:03}-result.md", "commands/002-01-stdout.txt")
+        self.fixture.pipeline_path.write_text(graph, encoding="utf-8")
+        pipeline = load_pipeline(self.fixture.pipeline_path, self.fixture.root)
+        path = render_output_path(pipeline, pipeline.phase("compose"), 1)
+        self.assertEqual(path, "reports/commands/002-01-stdout.txt")
+
+    def test_output_reservations_apply_to_the_actual_visit_number(self) -> None:
+        graph = PIPELINE.replace(
+            "artifacts/{visit:03}-{phase}.md", "{visit:c}ommands/report.txt",
+        )
+        self.fixture.pipeline_path.write_text(graph, encoding="utf-8")
+        pipeline = load_pipeline(self.fixture.pipeline_path, self.fixture.root)
+        with self.assertRaises(ArtifactError) as raised:
+            render_output_path(pipeline, pipeline.phase("compose"), ord("c"))
+        self.assertEqual(raised.exception.diagnostic_code, "artifact-path-collision")
 
     def test_completed_artifact_hash_detects_edits(self) -> None:
         self.create()

@@ -106,12 +106,21 @@ class CliContractTests(unittest.TestCase):
         resumed = self.command("resume", run_id)
         self.assertEqual(resumed.returncode, ExitCode.SUCCESS)
 
-    def test_init_rejects_non_normalized_output_paths_before_creating_a_run(self) -> None:
+    def test_init_rejects_unsafe_output_paths_before_creating_a_run(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")
         for artifact_pattern, output_name, field in (
             ("artifacts//{output_name}", "{visit:03}-result.md", "artifact_pattern"),
             ("artifacts/{output_name}", "./result.md", "output_name"),
             ("artifacts/{output_name:.1}/result.md", ".hidden", "artifact_pattern"),
+            ("{output_name}", "commands/002-01-stdout.txt", "artifact_pattern"),
+            ("commands/{visit:03}-01-stderr.txt", "result.md", "artifact_pattern"),
+            ("Commands/log.txt/result.md", "result.md", "artifact_pattern"),
+            ("commands", "result.md", "artifact_pattern"),
+            (".lock/report", "result.md", "artifact_pattern"),
+            ("run.json", "result.md", "artifact_pattern"),
+            ("events.jsonl/report", "result.md", "artifact_pattern"),
+            ("artifacts", "result.md", "artifact_pattern"),
+            ("artifacts/{output_name}", "000-request.md", "artifact_pattern"),
         ):
             with self.subTest(artifact_pattern=artifact_pattern, output_name=output_name):
                 self.pipeline.write_text(

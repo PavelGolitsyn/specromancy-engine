@@ -10,6 +10,7 @@ from typing import Any
 
 from .config_fields import FieldContext, IDENTIFIER_PATTERN, _safe_declared_path
 from .config_models import PhaseConfig, TransitionConfig, ValidationCommand, ValidatorConfig
+from ..artifacts import ArtifactError, check_output_path
 from ..contracts import RESERVED_COMMANDS
 from ..hashing import normalize_relative_path
 from ..schema_validation import SchemaDefinitionError, load_json_schema
@@ -64,9 +65,17 @@ def parse_phase(context: FieldContext, value: Any, artifact_pattern: str) -> Pha
     rendered_name = _validate_output_pattern(
         output_name, "output_name", context.fail, phase=phase_id
     )
-    _validate_output_pattern(
+    output_path = _validate_output_pattern(
         artifact_pattern, "artifact_pattern", context.fail, phase=phase_id, output_name=rendered_name
     )
+    try:
+        check_output_path(output_path)
+    except ArtifactError as exc:
+        context.fail(
+            "unsafe-output-path", exc.message, phase=phase_id,
+            field="artifact_pattern", value=artifact_pattern,
+            remediation="choose an output path such as artifacts/{visit:03}-{phase}.md",
+        )
     output_template_raw = raw.get("output_template")
     output_template: str | None = None
     output_template_path: Path | None = None

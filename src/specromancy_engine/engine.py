@@ -11,7 +11,7 @@ from ._engine.approvals import approved_record
 from ._engine.command_decisions import (
     declared_reason, illegal_transition, select_outcome,
 )
-from .artifacts import ArtifactError, verify_manifest_artifacts
+from .artifacts import ArtifactError, check_output_path, verify_manifest_artifacts
 from ._config.config_models import PhaseConfig, PipelineConfig
 from ._config.skill_sources import check_workflow_paths
 from ._engine.engine_errors import EngineError
@@ -345,6 +345,10 @@ class Engine:
         visit: VisitRecord,
         phase: PhaseConfig,
     ) -> ValidationResult:
+        # Older runs may already have assigned a command log path to a visit.
+        if phase.commands:
+            for recorded in manifest["visits"]:
+                check_output_path(recorded["output"]["path"])
         # Keep this orchestration seam for overlapping-attempt fault injection.
         result = perform_validation(
             self.pipeline,
