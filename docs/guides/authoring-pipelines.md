@@ -33,6 +33,18 @@ artifact naming, Git policy, and an ordered `[[phases]]` array. Every phase
 names a canonical skill, inputs, output, mutation policy, validator, gates, and
 transitions.
 
+## Visit output paths
+
+Use a unique run-relative path for each visit, for example
+`artifact_pattern = "artifacts/{visit:03}-{phase}.md"`. The engine checks the
+final path after expanding placeholders, including `{output_name}`.
+
+The engine reserves `commands/` for validation logs and owns `run.json`,
+`events.jsonl`, `.lock` and `artifacts/000-request.md`. A visit cannot use
+these paths, their descendants or their parent directories as output files.
+The check ignores case for portability. A nested path such as
+`reports/commands/result.txt` is valid.
+
 ## Add, delete, reorder, or replace phases
 
 To add a phase:

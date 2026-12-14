@@ -5,6 +5,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from specromancy_engine.artifacts import ArtifactError
 from specromancy_engine.config import load_pipeline
 from specromancy_engine.engine import Engine, EngineError
 from specromancy_engine.exit_codes import ExitCode
@@ -125,6 +126,33 @@ class EngineTests(unittest.TestCase):
             self.fixture.engine.validate(run_id, "publish")["status"]["status"],
             "completed",
         )
+
+    def test_command_capture_preserves_a_legacy_output_in_the_log_directory(self) -> None:
+        fixture = self.fixture
+        graph = PIPELINE.replace(
+            'stop_conditions = ["no-target"]',
+            'stop_conditions = ["no-target"]\ncommands = [["echo", "log"]]',
+        )
+        fixture.pipeline_path.write_text(graph, encoding="utf-8")
+        engine = Engine(load_pipeline(fixture.pipeline_path, fixture.root), fixture.store)
+        run_id = engine.initialize("Preserve earlier evidence")["action"]["run_id"]
+        engine.run(run_id)
+        path = "commands/002-01-stdout.txt"
+
+        def assign_legacy_path(manifest):
+            manifest["visits"][0]["output"]["path"] = path
+
+        fixture.store.mutate(run_id, "legacy-output", assign_legacy_path)
+        fixture.output(run_id, "evidence\n")
+        engine.validate(run_id)
+        engine.run(run_id)
+        fixture.output(run_id)
+        before = fixture.store.load(run_id)
+        with self.assertRaises(ArtifactError) as raised:
+            engine.validate(run_id)
+        self.assertEqual(raised.exception.diagnostic_code, "artifact-path-collision")
+        self.assertEqual((fixture.store.run_directory(run_id) / path).read_bytes(), b"evidence\n")
+        self.assertEqual(fixture.store.load(run_id), before)
 
     def test_run_activates_pending_visit_and_stops_for_agent(self) -> None:
         initialized = self.fixture.engine.initialize("Run deterministically")

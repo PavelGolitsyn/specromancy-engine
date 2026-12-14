@@ -401,12 +401,18 @@ Each run uses an exclusive `.lock` file containing the owner PID and acquisition
 time. Locks are never expired based on age alone. After verifying that its owner
 is no longer running, a stale lock must be removed manually.
 
-Artifact paths in manifests are normalized relative paths. Symbolic inputs are
-resolved once, when a visit is prepared (or created active by `start_visit`), to
-literal paths and SHA-256 hashes. Activating a pending visit does not resolve
-them again. Request artifacts and completed visit outputs are immutable; hash drift is a corrupt
-state diagnostic rather than an instruction to rewrite either the file or its
-record.
+Artifact paths in manifests are normalized relative paths. Visit outputs must
+respect the [reserved run paths](../guides/authoring-pipelines.md#visit-output-paths).
+The loader rejects conflicts in the sample rendering for visit 1 with
+`unsafe-output-path` (exit 3). The engine checks each actual visit path at
+preparation and rechecks saved output paths before running validation commands.
+A runtime conflict raises `artifact-path-collision` before writing any logs.
+
+The engine resolves symbolic inputs to literal paths and SHA-256 hashes once,
+when a visit is prepared or created active by `start_visit`. Activating a
+pending visit does not resolve them again. Request artifacts and completed
+visit outputs are immutable. The engine reports hash drift as corrupt state
+and leaves both the file and its record unchanged.
 
 ## Exit codes and output
 

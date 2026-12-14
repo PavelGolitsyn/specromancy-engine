@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import os
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ._config.config_models import PhaseConfig, PipelineConfig
 from .errors import SpecromancyError
 from .exit_codes import ExitCode
 from .hashing import normalize_relative_path, resolve_relative_path, sha256_bytes, sha256_file
+
+
+_RESERVED_PATHS = (
+    PurePosixPath(".lock"),
+    PurePosixPath("run.json"),
+    PurePosixPath("events.jsonl"),
+    PurePosixPath("commands"),
+    PurePosixPath("artifacts/000-request.md"),
+)
 
 
 class ArtifactError(SpecromancyError):
@@ -35,6 +44,19 @@ class ArtifactError(SpecromancyError):
         self.diagnostic_code = diagnostic_code
 
 
+def check_output_path(path: str) -> None:
+    """Keep normalized visit outputs disjoint from engine storage on all platforms."""
+
+    candidate = PurePosixPath(path.casefold())
+    for reserved in _RESERVED_PATHS:
+        if candidate.is_relative_to(reserved) or reserved.is_relative_to(candidate):
+            raise ArtifactError(
+                f"visit output {path!r} conflicts with reserved run path {reserved!r}",
+                diagnostic_code="artifact-path-collision",
+                details={"path": path},
+            )
+
+
 def render_output_path(
     pipeline: PipelineConfig, phase: PhaseConfig, visit_number: int
 ) -> str:
@@ -53,13 +75,15 @@ def render_output_path(
             phase=phase.id,
             output_name=output_name,
         )
-        return normalize_relative_path(rendered)
+        path = normalize_relative_path(rendered)
     except (KeyError, IndexError, ValueError) as exc:
         raise ArtifactError(
             f"could not render output path for phase {phase.id!r}: {exc}",
             diagnostic_code="invalid-output-path",
             details={"phase": phase.id, "visit_number": visit_number},
         ) from exc
+    check_output_path(path)
+    return path
 
 
 def artifact_record(
