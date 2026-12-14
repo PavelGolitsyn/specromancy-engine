@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -203,6 +204,37 @@ def verify_manifest_artifacts(
     return tuple(records)
 
 
+def checked_write_path(run_directory: Path, path: str, *, replace: bool) -> Path:
+    """Check each existing component without following links below the run root."""
+
+    normalized = normalize_relative_path(path)
+    target = run_directory / normalized
+    current = run_directory
+    for part in normalized.split("/"):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            return target
+        if current == target:
+            safe = stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+        else:
+            safe = stat.S_ISDIR(info.st_mode)
+        if not safe:
+            raise ArtifactError(
+                f"unsafe run file destination: {path!r}",
+                diagnostic_code="unsafe-artifact-path",
+                details={"path": path},
+            )
+    if not replace:
+        raise ArtifactError(
+            f"artifact already exists and will not be overwritten: {path}",
+            diagnostic_code="artifact-already-exists",
+            details={"path": path},
+        )
+    return target
+
+
 def write_artifact_atomic(
     run_directory: Path,
     path: str,
@@ -212,31 +244,8 @@ def write_artifact_atomic(
 ) -> str:
     """Atomically write an artifact, refusing accidental replacement by default."""
 
-    normalized = normalize_relative_path(path)
-    try:
-        target = resolve_relative_path(run_directory, normalized)
-    except (OSError, ValueError) as exc:
-        raise ArtifactError(
-            f"artifact path escapes the run directory: {path!r}",
-            diagnostic_code="unsafe-artifact-path",
-            details={"path": path},
-        ) from exc
-    if target.exists() and not replace:
-        raise ArtifactError(
-            f"artifact already exists and will not be overwritten: {normalized}",
-            diagnostic_code="artifact-already-exists",
-            details={"path": normalized},
-        )
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Re-resolve after creating parents so a pre-existing symlink cannot redirect us.
-    try:
-        target = resolve_relative_path(run_directory, normalized)
-    except (OSError, ValueError) as exc:
-        raise ArtifactError(
-            f"artifact path escapes the run directory: {path!r}",
-            diagnostic_code="unsafe-artifact-path",
-            details={"path": path},
-        ) from exc
+    target = checked_write_path(run_directory, path, replace=replace)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload = content.encode("utf-8") if isinstance(content, str) else content
     descriptor, temporary_name = tempfile.mkstemp(
         dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
@@ -247,12 +256,7 @@ def write_artifact_atomic(
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        if target.exists() and not replace:
-            raise ArtifactError(
-                f"artifact already exists and will not be overwritten: {normalized}",
-                diagnostic_code="artifact-already-exists",
-                details={"path": normalized},
-            )
+        checked_write_path(run_directory, path, replace=replace)
         os.replace(temporary, target)
         _fsync_directory(target.parent)
     finally:

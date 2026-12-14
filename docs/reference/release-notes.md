@@ -3,6 +3,13 @@
 - `init` now reports a non-normalized output path such as
   `artifacts//{output_name}` as a configuration error (exit code 3) before
   creating a run.
+- Visit outputs can no longer overlap `commands/` or other reserved run paths.
+  `init` reports `unsafe-output-path` (exit code 3) for conflicts found when
+  loading the pipeline. At runtime, `artifact-path-collision` (exit code 12)
+  prevents command logs from overwriting an earlier visit's output.
+- `RunStore.write_visit_output` and command log capture now reject symlinks
+  in destination paths and files with multiple hard links. They report
+  `unsafe-artifact-path` (exit code 12) and leave the linked files unchanged.
 - While the next phase awaits agent action, retrying `validate` for the
   previous phase with a different `--outcome` now reports
   `visit-already-completed` (exit code 5) and preserves the recorded route.
@@ -41,6 +48,11 @@
 ## Upgrade notes
 
 No adapter regeneration or run migration is required.
+
+If your pipeline writes visit outputs to a reserved path, choose a unique
+path such as `artifacts/{visit:03}-{phase}.md` and start a new run.
+Use regular files for outputs and command logs, with no symlinks in their
+paths inside the run directory.
 
 If a `blocked` transition should lead to another phase, rename the outcome
 and keep its `target`. For a terminal `blocked` transition, include `blocked`

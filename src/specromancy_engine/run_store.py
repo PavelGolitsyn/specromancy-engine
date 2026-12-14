@@ -269,12 +269,7 @@ class RunStore:
                     diagnostic_code="immutable-artifact",
                     details={"visit_number": visit_number},
                 )
-            return write_artifact_atomic(
-                directory,
-                visit["output"]["path"],
-                content,
-                replace=(directory / visit["output"]["path"]).exists(),
-            )
+            return write_artifact_atomic(directory, visit["output"]["path"], content, replace=True)
 
     def record_validation_attempt(
         self,

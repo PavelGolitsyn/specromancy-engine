@@ -106,6 +106,50 @@ class CliContractTests(unittest.TestCase):
         resumed = self.command("resume", run_id)
         self.assertEqual(resumed.returncode, ExitCode.SUCCESS)
 
+    def test_validate_rejects_linked_command_logs_before_writing_either_stream(self) -> None:
+        graph = self.pipeline.read_text(encoding="utf-8")
+        graph = graph.replace("max_visits = 1", 'commands = [["echo", "log"]]')
+        self.pipeline.write_text(graph, encoding="utf-8")
+        note = self.root / "note.txt"
+        for name, target, link in (
+            ("commands/001-01-stdout.txt", note, Path.symlink_to),
+            ("commands/001-01-stderr.txt", note, Path.symlink_to),
+            ("commands/001-01-stdout.txt", note, Path.hardlink_to),
+            ("commands", self.root, Path.symlink_to),
+        ):
+            with self.subTest(name=name, link=link):
+                note.write_bytes(b"original")
+                init = self.command("init", "Capture logs")
+                run_id = json.loads(init.stdout)["action"]["run_id"]
+                action = json.loads(self.command("compose", run_id).stdout)["action"]
+                Path(action["output"]["absolute_path"]).write_bytes(b"done")
+                directory = self.root / ".specromancy/runs" / run_id
+                records = [directory / "run.json", directory / "events.jsonl"]
+                before = [path.read_bytes() for path in records]
+                destination = directory / name
+                if destination.is_dir():
+                    destination.rmdir()
+                link(destination, target)
+
+                result = self.command("validate", run_id)
+                self.assertEqual(result.returncode, ExitCode.INTERNAL_ERROR, result.stderr)
+                details = json.loads(result.stderr)["details"]
+                self.assertEqual(details["error_code"], "unsafe-artifact-path")
+                self.assertEqual(note.read_bytes(), b"original")
+                self.assertEqual([path.read_bytes() for path in records], before)
+                self.assertTrue(destination.samefile(target))
+                destination.unlink()
+                logs = directory / "commands"
+                self.assertFalse(logs.exists() and any(logs.iterdir()))
+
+                logs.mkdir(exist_ok=True)
+                stdout = logs / "001-01-stdout.txt"
+                stdout.write_bytes(b"previous")
+                retry = self.command("validate", run_id)
+                self.assertEqual(retry.returncode, ExitCode.SUCCESS, retry.stderr)
+                self.assertEqual(stdout.read_bytes(), b"log\n")
+                self.assertEqual((logs / "001-01-stderr.txt").read_bytes(), b"")
+
     def test_init_rejects_unsafe_output_paths_before_creating_a_run(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")
         for artifact_pattern, output_name, field in (
