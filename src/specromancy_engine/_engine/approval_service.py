@@ -171,12 +171,16 @@ class ApprovalService:
                 mutation_result=evidence.mutation_result, command_results=evidence.command_results,
                 expected_revision=manifest["revision"],
             )
-            if pending is not None and decision.event_type:
+            if not decision.event_type:
+                return decision
+            if pending is not None:
                 raise conflict(pending)
-            if is_action and decision.event_type:
+            if is_action:
                 self.check_action_permission(value, visit, phase)
-            elif decision.event_type and self.artifact_hash(value, visit) != output_hash:
+            elif self.artifact_hash(value, visit) != output_hash:
                 raise conflict(approval)
+            elif evidence.command_results:
+                verify_manifest_artifacts(value, self.store.run_directory(run_id))
             return decision
 
         decision = self.store.decide_approval(run_id, request)

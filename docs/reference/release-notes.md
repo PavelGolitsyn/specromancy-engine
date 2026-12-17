@@ -25,6 +25,9 @@
   If the output changes, disappears, or becomes unreadable before sealing,
   `validate` reports `output-changed-during-validation` (exit code 6) and
   leaves the visit active for retry.
+- If a validation command changes the request or a completed visit's output,
+  the engine now reports `artifact-hash-mismatch` (exit code 12) before
+  advancing the run or recording a transition approval request.
 - If a pipeline uses `blocked` as a nonterminal outcome, `init` now reports
   `nonterminal-blocked-outcome` (exit code 3) before creating a run.
 - If a loop limit blocks an approved transition, retrying
@@ -60,7 +63,7 @@ in `terminal_outcomes` and omit the `target`.
 
 If a validation command generates or formats the output, move that work into
 the phase procedure before running `specromancy validate`. Validation commands
-should leave the output unchanged.
+should leave the request and all visit outputs unchanged.
 
 If Unicode separators made a run unreadable, upgrade the engine and retry
 `specromancy status RUN_ID` with the original event log.

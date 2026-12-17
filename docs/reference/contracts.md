@@ -506,6 +506,13 @@ no successor. A mismatch with a transition approval still takes precedence
 and invalidates the approval. Low-level completion enforces the same comparison
 when supplied with a passing artifact check for the output.
 
+After validation commands run, the engine rechecks the request and every
+completed visit output under the run lock before sealing the current output
+or recording a transition approval request. A hash mismatch raises
+`artifact-hash-mismatch` (12) and prevents advancement, even if the successor
+does not use the changed artifact. A grant recorded before revalidation remains
+on file.
+
 ## Approval consistency
 
 The ordered `approvals` array gives each request a one-based number. Every
