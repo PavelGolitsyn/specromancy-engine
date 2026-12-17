@@ -302,7 +302,7 @@ class RunStore:
         command_results: list[Any] | None, mutation_result: Any,
         approval: ApprovalRecord | None = None,
     ) -> str:
-        """Check the current output against any approval and passing artifact evidence."""
+        """Verify the current output and recheck sealed artifacts after commands."""
         path = visit["output"]["path"]
         validated = [
             check["sha256"] for check in validation_checks or []
@@ -336,6 +336,8 @@ class RunStore:
                 )
                 self._apply_decision_locked(directory, manifest, events, failure)
                 raise error
+        if command_results:
+            verify_manifest_artifacts(manifest, directory)
         assert actual is not None
         return actual
 

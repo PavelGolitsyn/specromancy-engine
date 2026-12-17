@@ -90,6 +90,75 @@ class SafetyFixture:
 
 
 class SafetyContractTests(unittest.TestCase):
+    def test_request_drift_during_commands_stops_validation_and_approval(self) -> None:
+        command = json.dumps([
+            sys.executable, "-c",
+            "from pathlib import Path\n"
+            "p, = Path('.specromancy/runs').glob('*/artifacts/000-request.md')\n"
+            "if Path('.specromancy/change-request').exists(): p.write_text('drift')",
+        ])
+        configured = phase("inspect", extra=f"commands = [{command}]").replace(
+            "transition_approval_conditions = []", 'transition_approval_conditions = ["accept"]'
+        )
+        for operation in ("validate", "request", "approve"):
+            with self.subTest(operation=operation):
+                fixture = SafetyFixture(configured)
+                self.addCleanup(fixture.close)
+                run_id = fixture.start()
+                fixture.output(run_id)
+                if operation == "approve":
+                    fixture.engine.request_approval(run_id, reason="accept")
+                before = fixture.store.load(run_id)
+                events = fixture.store.read_events(run_id)
+                (fixture.root / ".specromancy/change-request").touch()
+                with self.assertRaises(SpecromancyError) as raised:
+                    if operation == "validate":
+                        fixture.engine.validate(run_id)
+                    elif operation == "request":
+                        fixture.engine.request_approval(run_id, reason="accept")
+                    else:
+                        fixture.engine.approve(run_id, "inspect")
+                self.assertEqual(raised.exception.code, ExitCode.INTERNAL_ERROR)
+                self.assertEqual(raised.exception.diagnostic_code, "artifact-hash-mismatch")
+                self.assertEqual(raised.exception.details["path"], before["request"]["path"])
+                after = fixture.store.load(run_id, verify_artifacts=False)
+                recorded = fixture.store.read_events(run_id)
+                if operation == "approve":
+                    self.assertEqual(after["status"], "awaiting-approval")
+                    self.assertEqual(after["approvals"][0]["status"], "approved")
+                    self.assertEqual(after["visits"], before["visits"])
+                    self.assertEqual(recorded[:-1], events)
+                    self.assertEqual(recorded[-1]["type"], "approval-granted")
+                else:
+                    self.assertEqual(after, before)
+                    self.assertEqual(recorded, events)
+
+    def test_drift_in_unused_completed_output_prevents_successor_preparation(self) -> None:
+        command = json.dumps([
+            sys.executable, "-c",
+            "from pathlib import Path\n"
+            "p, = Path('.specromancy/runs').glob('*/artifacts/001-collect.md')\n"
+            "p.write_text('drift')",
+        ])
+        phases = (
+            phase("collect", target="inspect")
+            + phase("inspect", target="publish", extra=f"commands = [{command}]")
+            + phase("publish").replace('outcome = "next"', 'outcome = "done"')
+        )
+        fixture = SafetyFixture(phases, terminal="done")
+        self.addCleanup(fixture.close)
+        run_id = fixture.start()
+        fixture.output(run_id)
+        fixture.engine.validate(run_id)
+        fixture.engine.start_phase(run_id, "inspect")
+        fixture.output(run_id)
+        before = fixture.store.load(run_id)
+        with self.assertRaises(SpecromancyError) as raised:
+            fixture.engine.validate(run_id)
+        self.assertEqual(raised.exception.diagnostic_code, "artifact-hash-mismatch")
+        self.assertEqual(raised.exception.details["path"], before["visits"][0]["output"]["path"])
+        self.assertEqual(fixture.store.load(run_id, verify_artifacts=False), before)
+
     def test_command_cannot_seal_changed_or_missing_output(self) -> None:
         original = "# Result\nOriginal"
         for replacement in ("Missing heading", "# Result\nModified", None):
