@@ -262,6 +262,21 @@ class RunStoreTests(unittest.TestCase):
             render_output_path(pipeline, pipeline.phase("compose"), ord("c"))
         self.assertEqual(raised.exception.diagnostic_code, "artifact-path-collision")
 
+    def test_visit_output_cannot_replace_the_request_through_a_link(self) -> None:
+        manifest = self.create()
+        visit = self.store.start_visit(RUN_ID, self.fixture.pipeline, "compose")
+        directory = self.store.run_directory(RUN_ID)
+        request = directory / manifest["request"]["path"]
+        output = directory / visit["output"]["path"]
+        before = self.store.load(RUN_ID)
+        output.symlink_to(request.name)
+        with self.assertRaises(ArtifactError) as raised:
+            self.store.write_visit_output(RUN_ID, 1, "changed")
+        self.assertEqual(raised.exception.diagnostic_code, "unsafe-artifact-path")
+        self.assertTrue(output.is_symlink())
+        self.assertEqual(request.read_bytes(), b"Build the feature\n")
+        self.assertEqual(self.store.load(RUN_ID), before)
+
     def test_completed_artifact_hash_detects_edits(self) -> None:
         self.create()
         visit = self.store.start_visit(RUN_ID, self.fixture.pipeline, "compose")

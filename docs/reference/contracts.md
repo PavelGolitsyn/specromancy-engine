@@ -408,6 +408,13 @@ The loader rejects conflicts in the sample rendering for visit 1 with
 preparation and rechecks saved output paths before running validation commands.
 A runtime conflict raises `artifact-path-collision` before writing any logs.
 
+`RunStore.write_visit_output` and command log capture reject symlinks anywhere
+below the run directory along the destination path. Existing destinations
+must be regular files with a single hard link. Unsafe destinations raise
+`unsafe-artifact-path` (exit 12) without replacing the link or changing its
+target. The engine checks both log paths before each command and rechecks
+each file when writing it. Each file is replaced atomically.
+
 The engine resolves symbolic inputs to literal paths and SHA-256 hashes once,
 when a visit is prepared or created active by `start_visit`. Activating a
 pending visit does not resolve them again. Request artifacts and completed

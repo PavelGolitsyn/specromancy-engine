@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ._config.config_models import ValidationCommand
+from .artifacts import checked_write_path, write_artifact_atomic
 
 
 DEFAULT_SUMMARY_BYTES = 4096
@@ -29,11 +30,13 @@ def execute_validation_commands(
 
     results: list[dict[str, Any]] = []
     secret_values = _secret_environment_values()
-    command_directory = run_directory / "commands"
-    command_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     for index, command in enumerate(commands, 1):
-        stdout_path = command_directory / f"{visit_number:03}-{index:02}-stdout.txt"
-        stderr_path = command_directory / f"{visit_number:03}-{index:02}-stderr.txt"
+        prefix = f"commands/{visit_number:03}-{index:02}"
+        stdout_path = f"{prefix}-stdout.txt"
+        stderr_path = f"{prefix}-stderr.txt"
+        # Check both streams before running the command. Each write checks again.
+        for path in (stdout_path, stderr_path):
+            checked_write_path(run_directory, path, replace=True)
         started = time.monotonic()
         timed_out = False
         missing = False
@@ -63,10 +66,10 @@ def execute_validation_commands(
         duration = max(0.0, time.monotonic() - started)
         if fault_injector is not None:
             fault_injector("before-command-output-write")
-        stdout_path.write_bytes(stdout)
+        write_artifact_atomic(run_directory, stdout_path, stdout, replace=True)
         if fault_injector is not None:
             fault_injector("after-command-stdout-write")
-        stderr_path.write_bytes(stderr)
+        write_artifact_atomic(run_directory, stderr_path, stderr, replace=True)
         if fault_injector is not None:
             fault_injector("after-command-output-write")
         failed = timed_out or missing or exit_code != 0
@@ -79,8 +82,8 @@ def execute_validation_commands(
             "timed_out": timed_out,
             "missing_executable": missing,
             "status": "failed" if failed else "passed",
-            "stdout_path": stdout_path.relative_to(run_directory).as_posix(),
-            "stderr_path": stderr_path.relative_to(run_directory).as_posix(),
+            "stdout_path": stdout_path,
+            "stderr_path": stderr_path,
             "stdout_summary": _summary(stdout, summary_bytes, secret_values),
             "stderr_summary": _summary(stderr, summary_bytes, secret_values),
         }
