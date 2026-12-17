@@ -194,8 +194,11 @@ class PersistenceProtocolTests(unittest.TestCase):
             manifest["status"] = "blocked"
             raise RuntimeError("mutator failed")
 
-        for mutator, error in ((fail, RuntimeError),
-                               (lambda m: m.update(status="invalid"), RunCorruptionError)):
+        for mutator, error in (
+            (fail, RuntimeError),
+            (lambda m: m.update(status="invalid"), RunCorruptionError),
+            (lambda m: m.update(run_id="20260925T120000Z-deadbeef"), RunCorruptionError),
+        ):
             with self.assertRaises(error):
                 store.mutate(RUN_ID, "test-mutation", mutator)
             self.assertEqual(self.files(directory), before)
