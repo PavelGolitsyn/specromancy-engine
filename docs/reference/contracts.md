@@ -378,13 +378,19 @@ leaves the record unchanged.
 Visit preparation resolves symbolic inputs and hashes skill/template provenance
 immediately, including for a pending successor at a paused edge. Activation
 records the start timestamp and mutation baseline without refreshing those
-records. A graph transition seals the current output and prepares its successor
-in one commit; a reached limit records a blocked visit without sealing its output
-or creating a successor. Resume releases a paused checkpoint while leaving the
-successor pending. The low-level `start_visit` and `complete_visit` methods retain
-their separate semantics: start appends an active visit, and completion seals a
-visit without advancing the run. Completion rejects an already completed visit;
-transition accepts an exact outcome/target retry without another commit.
+records. Resume releases a paused checkpoint while leaving the successor pending.
+
+`RunStore.transition_visit(run_id, pipeline, visit_number, outcome=...)` resolves
+the target, pause behavior, and traversal limit from the visit's configured
+transition. An undeclared outcome raises `RunStoreError` with `undeclared-outcome`
+(exit code 5) before sealing the output or committing a transition. A successful
+transition seals the output and prepares the successor or completes the run in
+one commit. A reached limit blocks the visit without sealing its output or
+creating a successor. Retrying the same outcome skips the commit when the
+recorded target also matches the graph.
+
+The low-level `start_visit` method appends an active visit. `complete_visit`
+seals a visit without advancing the run and rejects an already completed visit.
 
 `load(recover=False)` checks consistency without appending recovery events.
 `load(verify_artifacts=False)` skips artifact verification independently and

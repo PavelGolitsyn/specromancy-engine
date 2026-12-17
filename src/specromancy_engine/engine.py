@@ -176,7 +176,6 @@ class Engine:
         self._require_phase(visit, phase_id)
         phase = self.pipeline.phase(visit["phase_id"])
         selected = select_outcome(phase, outcome)
-        transition = next(item for item in phase.transitions if item.outcome == selected)
         evidence = self._perform_validation(manifest, visit, phase)
         updated = self.store.transition_visit(
             run_id,
@@ -184,7 +183,6 @@ class Engine:
             visit["ordinal"],
             expected_revision=manifest["revision"],
             outcome=selected,
-            transition_target=transition.target,
             terminal_result={
                 "outcome": selected,
                 "phase": phase.id,

@@ -10,7 +10,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from .._config.config_models import PipelineConfig
+from .._config.config_models import PipelineConfig, TransitionConfig
 from ..exit_codes import ExitCode
 from .run_errors import RunCorruptionError, RunStoreError
 from .run_records import (
@@ -22,49 +22,44 @@ def transition_limit_block(
     manifest: RunRecord,
     pipeline: PipelineConfig,
     visit: VisitRecord,
-    outcome: str,
-    transition_target: str | None,
+    transition: TransitionConfig,
     *,
     timestamp: str,
 ) -> dict[str, Any] | None:
     """Return a persisted block record before a disallowed loop traversal."""
 
-    phase = pipeline.phase(visit["phase_id"])
-    transition = next(
-        item for item in phase.transitions if item.outcome == outcome
-    )
     if transition.max_traversals is not None:
         traversals = sum(
-            item["phase_id"] == phase.id
-            and item.get("chosen_outcome") == outcome
+            item["phase_id"] == visit["phase_id"]
+            and item.get("chosen_outcome") == transition.outcome
             for item in manifest["visits"]
         )
         if traversals >= transition.max_traversals:
             return {
                 "reason": "transition-traversal-limit",
-                "phase_id": phase.id,
+                "phase_id": visit["phase_id"],
                 "visit_number": visit["ordinal"],
-                "outcome": outcome,
-                "target": transition_target,
+                "outcome": transition.outcome,
+                "target": transition.target,
                 "limit": transition.max_traversals,
                 "recorded_at": timestamp,
                 "required_action": "new-run",
                 "remediation": "start a new run; this pipeline declares no counter-reset approval",
             }
-    if transition_target is not None:
-        target_phase = pipeline.phase(transition_target)
+    if transition.target is not None:
+        target_phase = pipeline.phase(transition.target)
         if target_phase.max_visits is not None:
             visits = sum(
-                item["phase_id"] == transition_target
+                item["phase_id"] == transition.target
                 for item in manifest["visits"]
             )
             if visits >= target_phase.max_visits:
                 return {
                     "reason": "phase-visit-limit",
-                    "phase_id": transition_target,
-                    "source_phase": phase.id,
+                    "phase_id": transition.target,
+                    "source_phase": visit["phase_id"],
                     "visit_number": visit["ordinal"],
-                    "outcome": outcome,
+                    "outcome": transition.outcome,
                     "limit": target_phase.max_visits,
                     "recorded_at": timestamp,
                     "required_action": "new-run",
@@ -187,30 +182,40 @@ def require_incomplete(manifest: RunRecord, visit_number: int) -> None:
         )
 
 
-def transition_needed(
-    manifest: RunRecord, visit_number: int, outcome: str, target: str | None,
-) -> bool:
-    """Check retry/status before reading output or observing clocks."""
+def resolve_transition(
+    pipeline: PipelineConfig, visit: VisitRecord, outcome: str,
+) -> TransitionConfig | None:
+    """Resolve the configured edge, returning None for an exact retry."""
 
-    existing = visit_by_number(manifest, visit_number)
-    if existing["status"] == "completed":
-        if (existing["chosen_outcome"] == outcome
-                and existing["transition_target"] == target):
-            return False
+    phase = pipeline.phase(visit["phase_id"])
+    transition = next((item for item in phase.transitions if item.outcome == outcome), None)
+    if transition is None:
+        raise RunStoreError(
+            f"outcome {outcome!r} is not declared by phase {phase.id!r}",
+            diagnostic_code="undeclared-outcome",
+            details={"phase": phase.id, "requested": outcome,
+                     "declared": [item.outcome for item in phase.transitions]},
+            code=ExitCode.ILLEGAL_TRANSITION,
+        )
+    visit_number = visit["ordinal"]
+    if visit["status"] == "completed":
+        if (visit["chosen_outcome"] == outcome
+                and visit["transition_target"] == transition.target):
+            return None
         raise RunStoreError(
             f"visit {visit_number} already completed with another transition",
             diagnostic_code="visit-already-completed",
             details={"visit_number": visit_number},
             code=ExitCode.ILLEGAL_TRANSITION,
         )
-    if existing["status"] not in {"active", "awaiting-approval"}:
+    if visit["status"] not in {"active", "awaiting-approval"}:
         raise RunStoreError(
-            f"visit {visit_number} cannot complete from {existing['status']}",
+            f"visit {visit_number} cannot complete from {visit['status']}",
             diagnostic_code="illegal-visit-status",
-            details={"visit_number": visit_number, "status": existing["status"]},
+            details={"visit_number": visit_number, "status": visit["status"]},
             code=ExitCode.ILLEGAL_TRANSITION,
         )
-    return True
+    return transition
 
 
 def failed_validation(

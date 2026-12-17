@@ -383,7 +383,6 @@ class RunStore:
         visit_number: int,
         *,
         outcome: str,
-        transition_target: str | None,
         terminal_result: Any = None,
         expected_revision: int | None = None,
         expected_status: str = "active",
@@ -397,27 +396,18 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             self._require_pipeline(manifest, pipeline)
-            if not visit_transitions.transition_needed(
-                manifest, visit_number, outcome, transition_target
-            ):
-                return self._apply_decision_locked(
-                    directory, manifest, events,
-                    visit_transitions.Decision(copy.deepcopy(manifest)),
-                )
+            existing = visit_by_number(manifest, visit_number)
+            transition = visit_transitions.resolve_transition(pipeline, existing, outcome)
+            if transition is None:
+                return copy.deepcopy(manifest)
             if expected_revision is not None:
                 require_visit_revision(manifest, expected_revision, visit_number, expected_status)
-            existing = visit_by_number(manifest, visit_number)
             output_hash = self._output_hash_locked(
                 directory, manifest, events, existing, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result, approval=approval,
             )
-            transition = next(
-                item
-                for item in pipeline.phase(existing["phase_id"]).transitions
-                if item.outcome == outcome
-            )
-            limit_block = self._transition_limit_block(
-                manifest, pipeline, existing, outcome, transition_target
+            limit_block = visit_transitions.transition_limit_block(
+                manifest, pipeline, existing, transition, timestamp=self._timestamp(),
             )
             if limit_block is not None:
                 decision = visit_transitions.blocked_transition(
@@ -428,16 +418,16 @@ class RunStore:
             else:
                 sealed = visit_transitions.seal_visit(
                     manifest, visit_number, output_sha256=output_hash,
-                    outcome=outcome, transition_target=transition_target,
+                    outcome=transition.outcome, transition_target=transition.target,
                     completed_at=self._timestamp(), mutation_result=mutation_result,
                     validation_checks=validation_checks, command_results=command_results,
                 )
                 # Resolve latest/visit inputs against the sealed proposal while
                 # retaining the lock. Completion and successor commit only once.
                 next_visit = None
-                if transition_target is not None:
+                if transition.target is not None:
                     next_visit = self._new_visit(
-                        directory, sealed, pipeline, transition_target,
+                        directory, sealed, pipeline, transition.target,
                         status="pending", mutation_baseline=None,
                     )
                 decision = visit_transitions.finish_transition(
@@ -484,19 +474,6 @@ class RunStore:
                 decision.visit_number, decision.payload,
             )
         return copy.deepcopy(updated)
-
-    def _transition_limit_block(
-        self,
-        manifest: RunRecord,
-        pipeline: PipelineConfig,
-        visit: VisitRecord,
-        outcome: str,
-        transition_target: str | None,
-    ) -> dict[str, Any] | None:
-        return visit_transitions.transition_limit_block(
-            manifest, pipeline, visit, outcome, transition_target,
-            timestamp=self._timestamp(),
-        )
 
     def mutate(
         self,
