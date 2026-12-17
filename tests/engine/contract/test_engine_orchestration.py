@@ -11,7 +11,7 @@ from unittest.mock import patch
 from specromancy_engine.config import PipelineConfigError, load_pipeline
 from specromancy_engine.engine import Engine, EngineError
 from specromancy_engine.exit_codes import ExitCode
-from specromancy_engine.run_store import RunStore
+from specromancy_engine.run_store import RunStore, RunStoreError
 from tests.engine.contract.compatibility_support import (
     NOW, RUN_ID, CompatibilityFixture, read_record,
 )
@@ -46,11 +46,40 @@ class EngineOrchestrationContractTests(unittest.TestCase):
             self.assertEqual(raised.exception.details["requested_outcome"], "alternate")
         self.assertEqual((manifest.read_bytes(), events.read_bytes()), before)
 
+    def test_losing_validation_preserves_winning_command_logs(self) -> None:
+        command = json.dumps([
+            sys.executable, "-c",
+            "import os, sys; value = os.environ['VALIDATION_RESULT']; "
+            "print(value); print(value, file=sys.stderr); sys.exit(value == 'failed')",
+        ])
+        fixture = SafetyFixture(phase("inspect", extra=f"commands = [{command}]"))
+        self.addCleanup(fixture.close)
+        run_id = fixture.start()
+        fixture.output(run_id)
+
+        def overlap(point: str) -> None:
+            if point == "before-command-output-write":
+                with patch.dict(os.environ, VALIDATION_RESULT="passed"):
+                    fixture.engine.validate(run_id)
+
+        engine = Engine(fixture.pipeline, command_fault_injector=overlap)
+        with patch.dict(os.environ, VALIDATION_RESULT="failed"):
+            with self.assertRaises(RunStoreError) as raised:
+                engine.validate(run_id)
+        self.assertEqual(raised.exception.diagnostic_code, "visit-state-changed")
+        manifest = fixture.store.load(run_id)
+        self.assertEqual(manifest["status"], "completed")
+        result = manifest["visits"][0]["command_results"][0]
+        directory = fixture.store.run_directory(run_id)
+        for stream in ("stdout", "stderr"):
+            self.assertEqual((directory / result[f"{stream}_path"]).read_bytes(), b"passed\n")
+
     def test_approval_command_order_and_interrupted_grant_retries(self) -> None:
         command = json.dumps([
             sys.executable, "-c",
             "import json, os; from pathlib import Path; "
             "m = json.loads(Path(os.environ['APPROVAL_MANIFEST']).read_text()); "
+            "print(m['status']); "
             "p = Path(os.environ['APPROVAL_TRACE']); "
             "entry = [m['status'], [a['status'] for a in m['approvals']]]; "
             "p.write_text(p.read_text() + json.dumps(entry) + '\\n')",
@@ -100,6 +129,8 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                     self.assertEqual(granted["revision"], pending["revision"] + 1)
                     self.assertEqual(granted["approvals"][0]["status"], "approved")
                     self.assertEqual(granted["visits"], pending["visits"])
+                    request_log = directory / pending["visits"][0]["command_results"][0]["stdout_path"]
+                    self.assertEqual(request_log.read_bytes(), b"active\n")
                     events = fixture.store.read_events(run_id)
                     self.assertEqual(events[:-1], pending_events)
                     self.assertEqual(events[-1]["type"], "approval-granted")
@@ -112,6 +143,7 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                         result = fixture.engine.request_approval(run_id, reason="accept")
                     self.assertEqual(result["status"]["status"], "completed")
                     completed = fixture.store.load(run_id)
+                    self.assertEqual(request_log.read_bytes(), b"active\n")
                     self.assertEqual(completed["revision"], granted["revision"] + 1)
                     self.assertEqual(completed["approvals"], granted["approvals"])
                     repeated = fixture.engine.approve(run_id, "publish")

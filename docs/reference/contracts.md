@@ -413,7 +413,7 @@ below the run directory along the destination path. Existing destinations
 must be regular files with a single hard link. Unsafe destinations raise
 `unsafe-artifact-path` (exit 12) without replacing the link or changing its
 target. The engine checks both log paths before each command and rechecks
-each file when writing it. Each file is replaced atomically.
+each file when writing it. Each file is written atomically.
 
 The engine resolves symbolic inputs to literal paths and SHA-256 hashes once,
 when a visit is prepared or created active by `start_visit`. Activating a
@@ -488,6 +488,11 @@ repository root with the user's permissions. They are argument arrays, never
 shell strings. Full stdout and stderr remain in ignored run storage; manifests
 contain byte-limited summaries with values from secret-like environment
 variables redacted. The environment itself is never persisted.
+
+Each validation attempt writes fresh log files under `commands/`. Use the
+run-relative `stdout_path` and `stderr_path` in each command result to find
+them. Retries and overlapping attempts preserve earlier logs. Interrupted or
+superseded attempts can leave files that the current manifest does not reference.
 
 Validation checks the output artifact first, runs commands sequentially, and
 then checks the repository mutation policy. A required command failure stops

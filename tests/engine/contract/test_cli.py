@@ -6,8 +6,11 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
+from specromancy_engine.cli import main
 from specromancy_engine.exit_codes import ExitCode
 
 
@@ -112,9 +115,9 @@ class CliContractTests(unittest.TestCase):
         self.pipeline.write_text(graph, encoding="utf-8")
         note = self.root / "note.txt"
         for name, target, link in (
-            ("commands/001-01-stdout.txt", note, Path.symlink_to),
-            ("commands/001-01-stderr.txt", note, Path.symlink_to),
-            ("commands/001-01-stdout.txt", note, Path.hardlink_to),
+            ("commands/001-fixed-01-stdout.txt", note, Path.symlink_to),
+            ("commands/001-fixed-01-stderr.txt", note, Path.symlink_to),
+            ("commands/001-fixed-01-stdout.txt", note, Path.hardlink_to),
             ("commands", self.root, Path.symlink_to),
         ):
             with self.subTest(name=name, link=link):
@@ -131,9 +134,14 @@ class CliContractTests(unittest.TestCase):
                     destination.rmdir()
                 link(destination, target)
 
-                result = self.command("validate", run_id)
-                self.assertEqual(result.returncode, ExitCode.INTERNAL_ERROR, result.stderr)
-                details = json.loads(result.stderr)["details"]
+                errors = StringIO()
+                with patch("specromancy_engine.commands.token_hex", return_value="fixed"):
+                    code = main(
+                        ["--json", "--root", str(self.root), "validate", run_id],
+                        stderr=errors,
+                    )
+                self.assertEqual(code, ExitCode.INTERNAL_ERROR, errors.getvalue())
+                details = json.loads(errors.getvalue())["details"]
                 self.assertEqual(details["error_code"], "unsafe-artifact-path")
                 self.assertEqual(note.read_bytes(), b"original")
                 self.assertEqual([path.read_bytes() for path in records], before)
@@ -143,12 +151,15 @@ class CliContractTests(unittest.TestCase):
                 self.assertFalse(logs.exists() and any(logs.iterdir()))
 
                 logs.mkdir(exist_ok=True)
-                stdout = logs / "001-01-stdout.txt"
-                stdout.write_bytes(b"previous")
+                legacy_log = logs / "001-01-stdout.txt"
+                legacy_log.write_bytes(b"previous")
                 retry = self.command("validate", run_id)
                 self.assertEqual(retry.returncode, ExitCode.SUCCESS, retry.stderr)
-                self.assertEqual(stdout.read_bytes(), b"log\n")
-                self.assertEqual((logs / "001-01-stderr.txt").read_bytes(), b"")
+                self.assertEqual(legacy_log.read_bytes(), b"previous")
+                manifest = json.loads((directory / "run.json").read_bytes())
+                result = manifest["visits"][0]["command_results"][0]
+                self.assertEqual((directory / result["stdout_path"]).read_bytes(), b"log\n")
+                self.assertEqual((directory / result["stderr_path"]).read_bytes(), b"")
 
     def test_init_rejects_unsafe_output_paths_before_creating_a_run(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")
