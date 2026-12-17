@@ -259,8 +259,8 @@ One run has this shape:
 │   ├── 001-research.md
 │   └── 002-plan.md
 └── commands/
-    ├── 003-01-stdout.txt
-    └── 003-01-stderr.txt
+    ├── 003-<attempt>-01-stdout.txt
+    └── 003-<attempt>-01-stderr.txt
 ```
 
 `run.json` is the validated current snapshot. Every mutation increments its

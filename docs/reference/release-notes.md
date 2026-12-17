@@ -10,6 +10,9 @@
 - `RunStore.write_visit_output` and command log capture now reject symlinks
   in destination paths and files with multiple hard links. They report
   `unsafe-artifact-path` (exit code 12) and leave the linked files unchanged.
+- Each validation attempt now writes separate command logs. Use the recorded
+  `stdout_path` and `stderr_path` instead of constructing filenames from the
+  visit and command numbers.
 - While the next phase awaits agent action, retrying `validate` for the
   previous phase with a different `--outcome` now reports
   `visit-already-completed` (exit code 5) and preserves the recorded route.

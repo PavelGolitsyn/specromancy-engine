@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from secrets import token_hex
 from typing import Any
 
 from ._config.config_models import ValidationCommand
@@ -28,15 +29,20 @@ def execute_validation_commands(
 ) -> list[dict[str, Any]]:
     """Execute commands sequentially, stopping at the first required failure."""
 
+    if not commands:
+        return []
+
+    # Attempts can overlap or stop before their results reach the manifest.
+    attempt_id = token_hex(16)
     results: list[dict[str, Any]] = []
     secret_values = _secret_environment_values()
     for index, command in enumerate(commands, 1):
-        prefix = f"commands/{visit_number:03}-{index:02}"
+        prefix = f"commands/{visit_number:03}-{attempt_id}-{index:02}"
         stdout_path = f"{prefix}-stdout.txt"
         stderr_path = f"{prefix}-stderr.txt"
         # Check both streams before running the command. Each write checks again.
         for path in (stdout_path, stderr_path):
-            checked_write_path(run_directory, path, replace=True)
+            checked_write_path(run_directory, path, replace=False)
         started = time.monotonic()
         timed_out = False
         missing = False
@@ -66,10 +72,10 @@ def execute_validation_commands(
         duration = max(0.0, time.monotonic() - started)
         if fault_injector is not None:
             fault_injector("before-command-output-write")
-        write_artifact_atomic(run_directory, stdout_path, stdout, replace=True)
+        write_artifact_atomic(run_directory, stdout_path, stdout)
         if fault_injector is not None:
             fault_injector("after-command-stdout-write")
-        write_artifact_atomic(run_directory, stderr_path, stderr, replace=True)
+        write_artifact_atomic(run_directory, stderr_path, stderr)
         if fault_injector is not None:
             fault_injector("after-command-output-write")
         failed = timed_out or missing or exit_code != 0
