@@ -256,7 +256,7 @@ class RunPersistence:
         creation commits revision 1, while mutations stamp at their existing
         clock boundary. A failure after replacement leaves the permitted gap.
         """
-        run_id = manifest["run_id"]
+        run_id = directory.name
         run_validation.validate_manifest(manifest, run_id)
         event = self._event(
             manifest,

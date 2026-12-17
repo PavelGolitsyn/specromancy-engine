@@ -334,7 +334,8 @@ rules when regenerating.
 
 Run IDs use a UTC timestamp and eight lowercase hexadecimal characters, for
 example `20260922T142501Z-a1b2c3d4`. Only IDs matching that form may be used to
-address `.specromancy/runs/`.
+address `.specromancy/runs/`. A run's ID is immutable. The store rejects any
+proposed manifest whose `run_id` differs from the locked run directory's name.
 
 Run and event records use schema version 1. `RunStore` returns defensively copied
 dictionaries; record annotations neither construct defaults nor validate

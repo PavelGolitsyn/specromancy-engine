@@ -21,6 +21,9 @@
 - `init` now accepts `--help`, `-h`, `--json`, and `--quiet` as literal request
   text after `--`.
 - `RunStore.mutate` now rejects invalid audit events before committing the mutation.
+- `RunStore.mutate` now raises `RunCorruptionError` if a callback changes
+  `run_id`. The rejected mutation leaves `run.json` and `events.jsonl` unchanged,
+  so callers can resume the run with its original ID.
 - Commands that take a run ID now report malformed IDs as usage errors (exit code 2).
 - Runs with Unicode line or paragraph separators in event text, such as
   `block --details`, can now be read and resumed without a false corruption error.
