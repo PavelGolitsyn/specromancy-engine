@@ -43,6 +43,9 @@
   was interrupted or revalidation failed.
 - `RunStore.transition_visit` now rejects attempts to advance a visit awaiting
   approval without its matching granted transition record (exit code 5).
+- `run` and `phase` can no longer restart blocked or completed runs.
+  `RunStore` rejects attempts to replace an unfinished visit, skip a pause,
+  or reopen a terminal run. See the [visit lifecycle](contracts.md#durable-operations-and-visit-preparation).
 - A shorter run of backticks or tildes inside a Markdown code fence now stays
   inside the block. If a required heading appears only there, `validate` reports
   `invalid-markdown-headings` (exit code 6) and leaves the visit active.

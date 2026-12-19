@@ -74,7 +74,8 @@ class VisitDecisionTests(unittest.TestCase):
         for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             for paused in (False, True):
                 with self.subTest(status=status, paused=paused):
-                    source = manifest(status, run_status="paused" if paused else "active")
+                    run_status = "awaiting-agent" if status == "pending" else "active"
+                    source = manifest(status, run_status="paused" if paused else run_status)
                     before = copy.deepcopy(source)
                     if paused or status not in {"pending", "active"}:
                         with self.assertRaises(RunStoreError) as raised:

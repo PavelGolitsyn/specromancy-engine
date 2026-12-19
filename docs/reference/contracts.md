@@ -398,8 +398,17 @@ omitted. A missing grant argument raises `RunStoreError` with
 without committing a revision or event. Use `Engine.run(run_id)` to revalidate
 and resume an interrupted grant.
 
-The low-level `start_visit` method appends an active visit. `complete_visit`
-seals a visit without advancing the run and rejects an already completed visit.
+The low-level `prepare_visit`, `start_visit`, `block`, and `complete` methods
+are available only between visits, immediately after `create` or after
+`complete_visit` seals the current active visit without advancing the run.
+Use `Engine.block` to stop an active visit and `Engine.validate` to advance
+through the configured graph.
+
+Only the current visit can be activated, sealed, or advanced. Activation
+requires an `awaiting-agent` run with a pending visit. Repeating activation
+on the current active visit returns it unchanged. A paused run must first
+resume. A blocked or completed run cannot change status, even through
+`mutate`. Rejected lifecycle changes leave the revision and event log intact.
 
 `load(recover=False)` checks consistency without appending recovery events.
 `load(verify_artifacts=False)` skips artifact verification independently and

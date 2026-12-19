@@ -157,9 +157,14 @@ def visit_by_number(manifest: RunRecord, visit_number: int) -> VisitRecord:
     )
 
 
-def require_visit_revision(manifest: RunRecord, revision: int, ordinal: int, status: str) -> None:
+def require_current_visit(
+    manifest: RunRecord, ordinal: int, status: str, *, revision: int | None = None,
+) -> VisitRecord:
+    """Check the run and its current visit together, optionally binding a prior read."""
     visit = current_visit(manifest)
-    if (manifest["revision"] != revision or manifest["status"] != status
+    run_status = "awaiting-agent" if status == "pending" else status
+    if ((revision is not None and manifest["revision"] != revision)
+            or manifest["status"] != run_status
             or visit is None or visit["ordinal"] != ordinal or visit["status"] != status):
         raise RunStoreError(
             "visit changed before the command could be applied",
@@ -167,3 +172,4 @@ def require_visit_revision(manifest: RunRecord, revision: int, ordinal: int, sta
             details={"visit_number": ordinal, "expected_revision": revision,
                      "revision": manifest["revision"]},
         )
+    return visit

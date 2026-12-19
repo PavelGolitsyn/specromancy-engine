@@ -15,12 +15,90 @@ from specromancy_engine.exit_codes import ExitCode
 from specromancy_engine._engine import approvals
 from specromancy_engine.hashing import sha256_file, sha256_json
 from specromancy_engine.locking import LockHeldError
-from specromancy_engine.run_store import RunCorruptionError, RunStore, RunStoreError
+from specromancy_engine.run_store import RunStore, RunStoreError
 from tests.engine.unit.test_engine import EngineFixture
 from tests.engine.unit.test_run_store import PIPELINE, RUN_ID, StoreFixture
 
 
 class VisitStoreBoundaryTests(unittest.TestCase):
+    def test_only_runs_between_visits_accept_run_results_or_another_visit(self):
+        fixture = EngineFixture()
+        self.addCleanup(fixture.close)
+        fixture.enable_pause()
+        store, engine, pipeline = fixture.store, fixture.engine, fixture.pipeline
+        run_id = engine.initialize("visit boundaries")["action"]["run_id"]
+
+        def check(run_id, status):
+            self.assertEqual(store.load(run_id)["status"], status)
+            directory = store.run_directory(run_id)
+            files = [directory / name for name in ("run.json", "events.jsonl")]
+            before = [path.read_bytes() for path in files]
+            for operation, args in (
+                (store.block, ({"reason": "stop"},)),
+                (store.complete, ({"outcome": "done"},)),
+                (store.prepare_visit, (pipeline, "survey")),
+                (store.start_visit, (pipeline, "survey")),
+            ):
+                with self.subTest(status=status, operation=operation.__name__):
+                    with self.assertRaises(RunStoreError) as raised:
+                        operation(run_id, *args)
+                    self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+                    self.assertEqual([path.read_bytes() for path in files], before)
+
+        check(run_id, "awaiting-agent")
+        engine.run(run_id)
+        check(run_id, "active")
+        fixture.output(run_id)
+        engine.validate(run_id)
+        check(run_id, "paused")
+        engine.resume(run_id)
+        engine.run(run_id)
+        fixture.output(run_id)
+        engine.request_approval(run_id, reason="external-effect")
+        check(run_id, "awaiting-approval")
+        engine.approve(run_id, "publish")
+        check(run_id, "completed")
+
+        run_id = engine.initialize("explicit stop")["action"]["run_id"]
+        engine.run(run_id)
+        engine.block(run_id, reason="no-evidence")
+        check(run_id, "blocked")
+
+    def test_only_the_current_attempt_can_activate_or_advance(self):
+        fixture = StoreFixture()
+        self.addCleanup(fixture.close)
+        store, pipeline = RunStore(fixture.root), fixture.pipeline
+        store.create(pipeline, "repeated phase", run_id=RUN_ID)
+        store.prepare_visit(RUN_ID, pipeline, "compose")
+
+        def duplicate_attempt(manifest):
+            successor = copy.deepcopy(manifest["visits"][0])
+            successor.update(ordinal=2, attempt=2)
+            successor["output"]["path"] = "artifacts/002-compose.md"
+            manifest["visits"].append(successor)
+            manifest["current_visit"] = 2
+
+        store.mutate(RUN_ID, "test-repeated-phase", duplicate_attempt)
+        directory = store.run_directory(RUN_ID)
+        files = [directory / name for name in ("run.json", "events.jsonl")]
+        before = [path.read_bytes() for path in files]
+        with self.assertRaises(RunStoreError) as raised:
+            store.activate_visit(RUN_ID, pipeline, 1)
+        self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+        self.assertEqual([path.read_bytes() for path in files], before)
+
+        store.activate_visit(RUN_ID, pipeline, 2)
+        def mark_first_active(manifest):
+            first, second = manifest["visits"]
+            first.update(status="active", started_at=second["started_at"])
+
+        store.mutate(RUN_ID, "test-stale-attempt", mark_first_active)
+        before = [path.read_bytes() for path in files]
+        with self.assertRaises(RunStoreError) as raised:
+            store.transition_visit(RUN_ID, pipeline, 1, outcome="done")
+        self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+        self.assertEqual([path.read_bytes() for path in files], before)
+
     def test_output_collision_precedes_resource_reads_and_preserves_files(self):
         for reserved in (False, True):
             with self.subTest(reserved=reserved):
@@ -246,10 +324,9 @@ class VisitStoreBoundaryTests(unittest.TestCase):
         pending = store.prepare_visit(RUN_ID, pipeline, "compose")
         store.write_visit_output(RUN_ID, 1, "result")
         before = store.load(RUN_ID)
-        # Low-level completion has no pending guard, but record validation still
-        # rejects completing a visit that has never acquired a start timestamp.
-        with self.assertRaises(RunCorruptionError):
+        with self.assertRaises(RunStoreError) as raised:
             store.complete_visit(RUN_ID, 1)
+        self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
         self.assertEqual(store.load(RUN_ID), before)
         template.write_text("changed template")
         pipeline.phase("compose").skill_path.write_text("changed skill")
