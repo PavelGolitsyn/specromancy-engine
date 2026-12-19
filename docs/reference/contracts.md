@@ -417,7 +417,12 @@ on the current active visit returns it unchanged. A paused run must first
 resume. A blocked or completed run cannot change status, even through
 `mutate`. Rejected lifecycle changes leave the revision and event log intact.
 
-`load(recover=False)` checks consistency without appending recovery events.
+`load(recover=False)` and `read_events(recover=False)` check consistency
+without appending recovery events. They raise `RunCorruptionError` with
+`details["recoverable"]` set to `True` only when the records are valid and
+the manifest is exactly one revision ahead of the event log. Both modes
+reject other disagreements without changing either file.
+
 `load(verify_artifacts=False)` skips artifact verification independently and
 still permits recovery by default. Normal loads, including those invoked by
 `status`, may append the allowed recovery event; recovery precedes artifact

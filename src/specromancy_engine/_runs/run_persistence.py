@@ -54,10 +54,7 @@ class RunPersistence:
         """
         with self.lock(directory):
             manifest = self._read_manifest(directory, run_id)
-            if recover:
-                events = self._ensure_event_consistency(directory, manifest)
-            else:
-                events = self._assert_event_consistency(directory, manifest)
+            events = self._ensure_event_consistency(directory, manifest, recover=recover)
             yield manifest, events
 
     def advance_revision(self, manifest: RunRecord, previous_revision: int) -> None:
@@ -192,13 +189,19 @@ class RunPersistence:
         return events
 
     def _ensure_event_consistency(
-        self, directory: Path, manifest: RunRecord
+        self, directory: Path, manifest: RunRecord, *, recover: bool
     ) -> list[EventRecord]:
         events = self._read_events(directory, manifest["run_id"])
         if self._events_match_manifest(events, manifest):
             return events
         last_revision = events[-1]["manifest_revision"] if events else 0
         if last_revision == manifest["revision"] - 1:
+            if not recover:
+                raise RunCorruptionError(
+                    "manifest is one revision ahead of the event log",
+                    run_id=manifest["run_id"],
+                    details={"recoverable": True},
+                )
             event = self._event(
                 manifest,
                 sequence=len(events) + 1,
@@ -221,18 +224,6 @@ class RunPersistence:
                 "last_event_revision": last_revision,
             },
         )
-
-    def _assert_event_consistency(
-        self, directory: Path, manifest: RunRecord
-    ) -> list[EventRecord]:
-        events = self._read_events(directory, manifest["run_id"])
-        if not self._events_match_manifest(events, manifest):
-            raise RunCorruptionError(
-                "manifest is newer than its final audit event; recovery is required",
-                run_id=manifest["run_id"],
-                details={"recoverable": True},
-            )
-        return events
 
     @staticmethod
     def _events_match_manifest(
