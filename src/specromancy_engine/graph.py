@@ -244,6 +244,16 @@ def validate_graph(
             else:
                 unbounded_edges.add((phase.id, transition.target))
 
+        if seen_outcomes == {BLOCKED_OUTCOME} and not phase.stop_conditions:
+            fail(
+                "missing-stop-condition",
+                f"phase {phase.id!r} only declares 'blocked' but has no stop reason",
+                phase=phase.id,
+                field="stop_conditions",
+                value=[],
+                remediation="declare a stop reason in stop_conditions or add a non-blocking outcome",
+            )
+
     # Parallel outcomes are distinct runtime edges. Collapsing them for graph
     # traversal is safe only when every outcome between the pair is bounded.
     bounded_edges -= unbounded_edges
