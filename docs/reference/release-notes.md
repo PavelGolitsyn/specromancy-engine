@@ -27,6 +27,8 @@
 - Commands that take a run ID now report malformed IDs as usage errors (exit code 2).
 - Runs with Unicode line or paragraph separators in event text, such as
   `block --details`, can now be read and resumed without a false corruption error.
+- When `events.jsonl` lacks a final newline, the next mutation or recovery
+  now writes its event on a separate line.
 - `validate` now seals only the output bytes that passed the artifact check.
   If the output changes, disappears, or becomes unreadable before sealing,
   `validate` reports `output-changed-during-validation` (exit code 6) and

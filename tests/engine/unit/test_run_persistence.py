@@ -153,6 +153,39 @@ class PersistenceProtocolTests(unittest.TestCase):
                 self.assertEqual([e["type"] for e in events], ["run-created", "recovery"])
                 self.assertEqual(self.files(directory)["run.json"], before["run.json"])
 
+    def test_append_separates_events_when_the_final_newline_is_missing(self):
+        for event_type in ("run-blocked", "recovery"):
+            with self.subTest(event_type=event_type):
+                fixture = self.fixture()
+                store = RunStore(fixture.root)
+                store.create(fixture.pipeline, "request", run_id=RUN_ID)
+                path = store.run_directory(RUN_ID) / "events.jsonl"
+                first_line = path.read_bytes()
+                if event_type == "recovery":
+                    store.block(RUN_ID, "interrupted")
+                path.write_bytes(first_line.removesuffix(b"\n"))
+
+                if event_type == "run-blocked":
+                    store.block(RUN_ID, "blocked")
+                else:
+                    store.load(RUN_ID)
+
+                self.assertTrue(path.read_bytes().startswith(first_line))
+                events = store.read_events(RUN_ID, recover=False)
+                self.assertEqual([event["type"] for event in events], ["run-created", event_type])
+
+    def test_truncated_event_prevents_mutation_without_changing_files(self):
+        fixture = self.fixture()
+        store = RunStore(fixture.root)
+        store.create(fixture.pipeline, "request", run_id=RUN_ID)
+        directory = store.run_directory(RUN_ID)
+        path = directory / "events.jsonl"
+        path.write_bytes(path.read_bytes().removesuffix(b"}\n"))
+        before = self.files(directory)
+        with self.assertRaisesRegex(RunCorruptionError, "malformed JSON"):
+            store.block(RUN_ID, "blocked")
+        self.assertEqual(self.files(directory), before)
+
     def test_disagreement_outside_one_revision_gap_never_changes_files(self):
         for revision in (1, 4):
             with self.subTest(revision=revision):
