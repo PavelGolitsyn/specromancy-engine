@@ -286,6 +286,12 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(error.details["phase"], "compose")
                 self.assertEqual(error.details["field"], "transitions.outcome")
 
+    def test_blocked_with_another_outcome_needs_no_stop_reason(self) -> None:
+        phase = PHASE + '\n[[phases.transitions]]\noutcome = "blocked"\n'
+        graph = document(phase, terminal_outcomes='["done", "blocked"]')
+        pipeline = load_pipeline(self.fixture.write(graph))
+        self.assertEqual(pipeline.phase("compose").stop_conditions, ())
+
     def test_duplicate_outcome_is_rejected(self) -> None:
         phase = PHASE + '\n[[phases.transitions]]\noutcome = "done"\n'
         self.assert_error(document(phase), "duplicate-outcome")

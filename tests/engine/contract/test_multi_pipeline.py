@@ -229,6 +229,17 @@ class MultiPipelineContractTests(PipelineCLICase):
                 terminal = self.command("status", run_id)[1]["status"]["terminal_result"]
                 self.assertEqual(terminal["outcome"], "alternate")
 
+    def test_init_rejects_stop_only_phase_without_a_reason_before_creating_run(self) -> None:
+        path = self.root / "workflow/pipelines/alpha.toml"
+        path.write_text(path.read_text().replace('"done"', '"blocked"'))
+
+        code, payload = self.command("init", "Record evidence", "--pipeline", "alpha")
+        self.assertEqual(code, ExitCode.INVALID_PIPELINE, payload)
+        self.assertEqual(payload["details"]["error_code"], "missing-stop-condition")
+        self.assertEqual(payload["details"]["phase"], "compose")
+        self.assertEqual(payload["details"]["field"], "stop_conditions")
+        self.assertFalse((self.root / ".specromancy").exists())
+
     def test_stop_only_phase_does_not_advertise_validation(self) -> None:
         path = self.root / "workflow/pipelines/alpha.toml"
         graph = path.read_text().replace('"done"', '"blocked"')
