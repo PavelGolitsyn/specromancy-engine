@@ -139,10 +139,12 @@ class PersistenceProtocolTests(unittest.TestCase):
                 (directory / "artifacts/000-request.md").write_text("changed")
                 before = self.files(directory)
                 restarted = RunStore(fixture.root)
-                with self.assertRaises(RunCorruptionError):
+                with self.assertRaises(RunCorruptionError) as raised:
                     restarted.load(RUN_ID, recover=False, verify_artifacts=verify)
-                with self.assertRaises(RunCorruptionError):
+                self.assertIs(raised.exception.details["recoverable"], True)
+                with self.assertRaises(RunCorruptionError) as raised:
                     restarted.read_events(RUN_ID, recover=False)
+                self.assertIs(raised.exception.details["recoverable"], True)
                 self.assertEqual(self.files(directory), before)
                 if verify:
                     with self.assertRaises(ArtifactError):
@@ -209,21 +211,31 @@ class PersistenceProtocolTests(unittest.TestCase):
                     store.load(RUN_ID)
                 self.assertEqual(self.files(directory), before)
 
-    def test_disagreement_outside_one_revision_gap_never_changes_files(self):
-        for revision in (1, 4):
-            with self.subTest(revision=revision):
-                fixture = self.fixture()
-                store = RunStore(fixture.root)
-                store.create(fixture.pipeline, "request", run_id=RUN_ID)
-                manifest = store.block(RUN_ID, "blocked")
-                directory = store.run_directory(RUN_ID)
-                manifest["revision"] = revision
-                (directory / "run.json").write_text(json.dumps(manifest))
-                before = self.files(directory)
+    def test_only_a_one_revision_gap_is_recoverable(self):
+        fixture = self.fixture()
+        store = RunStore(fixture.root)
+        store.create(fixture.pipeline, "request", run_id=RUN_ID)
+        manifest = store.block(RUN_ID, "blocked")
+        directory = store.run_directory(RUN_ID)
+
+        for snapshot in (
+            dict(manifest, revision=1),
+            dict(manifest, block_reason="edited"),
+            dict(manifest, revision=4),
+        ):
+            revision = snapshot["revision"]
+            (directory / "run.json").write_text(json.dumps(snapshot))
+            before = self.files(directory)
+            for read in (store.load, store.read_events):
                 for recover in (False, True):
-                    with self.assertRaises(RunCorruptionError):
-                        RunStore(fixture.root).load(RUN_ID, recover=recover)
-                    self.assertEqual(self.files(directory), before)
+                    with self.subTest(revision=revision, read=read.__name__, recover=recover):
+                        with self.assertRaises(RunCorruptionError) as raised:
+                            read(RUN_ID, recover=recover)
+                        details = raised.exception.details
+                        self.assertNotIn("recoverable", details)
+                        self.assertEqual(details["manifest_revision"], revision)
+                        self.assertEqual(details["last_event_revision"], 2)
+                        self.assertEqual(self.files(directory), before)
 
     def test_lock_contention_blocks_reads_and_mutations_without_changes(self):
         fixture = self.fixture()
