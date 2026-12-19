@@ -122,7 +122,12 @@ class RunPersistence:
         path = directory / "events.jsonl"
         self._fault("before-event-append")
         try:
-            with path.open("ab") as stream:
+            with path.open("a+b") as stream:
+                # A complete final JSON object may lack its line terminator.
+                if stream.seek(0, os.SEEK_END) > 0:
+                    stream.seek(-1, os.SEEK_END)
+                    if stream.read(1) != b"\n":
+                        event_line = b"\n" + event_line
                 stream.write(event_line)
                 stream.flush()
                 os.fsync(stream.fileno())

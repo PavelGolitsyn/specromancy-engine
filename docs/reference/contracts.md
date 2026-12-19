@@ -346,9 +346,11 @@ random sources, and timestamp formatting remains UTC with microseconds and `Z`.
 the proposed audit event before replacing the snapshot. If validation or encoding fails,
 a consistent run retains its previous manifest and event log. Each successful
 mutation increments the `revision`, atomically replaces the file, and appends an
-`events.jsonl` record containing the revision and canonical manifest hash. If interruption occurs
-after replacement but before the event append, the next load appends a
-`recovery` event. A malformed manifest, a malformed event, a non-contiguous
+`events.jsonl` record containing the revision and canonical manifest hash.
+If interruption occurs after replacement but before the event append, the
+next load appends a `recovery` event. If the last valid record lacks a final
+newline, the next append supplies it before writing the new event.
+A malformed manifest, a malformed event, a non-contiguous
 event sequence, or any other manifest/event disagreement is corrupt state and
 is not repaired heuristically.
 
