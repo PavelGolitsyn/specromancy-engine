@@ -13,6 +13,9 @@
 - Each validation attempt now writes separate command logs. Use the recorded
   `stdout_path` and `stderr_path` instead of constructing filenames from the
   visit and command numbers.
+- For phases with multiple successful outcomes, action packets and `status`
+  now list the valid `--outcome` choices and show how to complete the
+  `validate` command. The choices exclude `blocked`.
 - While the next phase awaits agent action, retrying `validate` for the
   previous phase with a different `--outcome` now reports
   `visit-already-completed` (exit code 5) and preserves the recorded route.
@@ -43,6 +46,9 @@
   the saved block (exit code 9) without adding a revision or event.
 - After a transition grant, `status` now points to `run RUN_ID` if advancement
   was interrupted or revalidation failed.
+- After a transition approval becomes stale, `status`, `run` and `resume` now
+  show how to request approval again. They supply a complete command when
+  possible and list any remaining `--reason` or `--outcome` choices.
 - While a granted transition awaits advancement, `request-approval` now rejects
   a different reason, details or outcome with `approval-state-changed` (exit
   code 5). Use `run RUN_ID` or repeat the exact request to resume the grant.
@@ -66,7 +72,16 @@
 
 ## Upgrade notes
 
-No adapter regeneration or run migration is required.
+Run `specromancy adapters generate` after upgrading to refresh the launch
+skills. Existing runs need no migration.
+
+The JSON `action` and `status` objects now use schema version 2. The response
+envelope remains at version 1. Update integrations and custom phase skills
+to check `required_input` before executing `action.final_validation_command`
+or `status.next_command`. When a choice is required, the command field is
+null. Start with `required_input.command_prefix` and append each flag in
+`required_input.choices` followed by one of its listed values.
+See [command guidance](contracts.md#command-guidance).
 
 Python callers of `RunStore.transition_visit` must remove the `transition_target`
 argument. Pass `outcome` and the store will use the target declared by the phase.
