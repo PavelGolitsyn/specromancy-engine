@@ -186,6 +186,29 @@ class PersistenceProtocolTests(unittest.TestCase):
             store.block(RUN_ID, "blocked")
         self.assertEqual(self.files(directory), before)
 
+    def test_boolean_record_fields_prevent_recovery(self):
+        fixture = self.fixture()
+        store = RunStore(fixture.root)
+        store.create(fixture.pipeline, "request", run_id=RUN_ID)
+        directory = store.run_directory(RUN_ID)
+        first_event = store.read_events(RUN_ID)[0]
+        store.prepare_visit(RUN_ID, fixture.pipeline, "compose")
+        manifest = store.load(RUN_ID)
+
+        for snapshot, event in (
+            (dict(manifest, current_visit=True), first_event),
+            (dict(manifest, schema_version=True), first_event),
+            (manifest, dict(first_event, sequence=True)),
+            (manifest, dict(first_event, manifest_revision=True)),
+        ):
+            with self.subTest(snapshot=snapshot, event=event):
+                (directory / "run.json").write_text(json.dumps(snapshot))
+                (directory / "events.jsonl").write_text(json.dumps(event) + "\n")
+                before = self.files(directory)
+                with self.assertRaises(RunCorruptionError):
+                    store.load(RUN_ID)
+                self.assertEqual(self.files(directory), before)
+
     def test_disagreement_outside_one_revision_gap_never_changes_files(self):
         for revision in (1, 4):
             with self.subTest(revision=revision):
@@ -229,6 +252,7 @@ class PersistenceProtocolTests(unittest.TestCase):
 
         for mutator, error in (
             (fail, RuntimeError),
+            (lambda m: m.update(schema_version=True), RunCorruptionError),
             (lambda m: m.update(status="invalid"), RunCorruptionError),
             (lambda m: m.update(run_id="20260925T120000Z-deadbeef"), RunCorruptionError),
         ):
@@ -240,6 +264,7 @@ class PersistenceProtocolTests(unittest.TestCase):
     def test_rejected_event_leaves_mutation_uncommitted(self):
         for kwargs, error in (
             ({"visit_number": 0}, RunCorruptionError),
+            ({"visit_number": True}, RunCorruptionError),
             ({"payload": {"value": float("nan")}}, ValueError),
         ):
             with self.subTest(kwargs=kwargs):
