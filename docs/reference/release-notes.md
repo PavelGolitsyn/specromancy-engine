@@ -66,6 +66,9 @@
 - If an artifact validator schema uses a `type` array or sets a keyword to
   `null`, `init` now reports `unsupported-json-schema` (exit code 3) and
   identifies the offending keyword before creating a run.
+- JSON artifact `enum` checks now distinguish booleans from numbers inside
+  arrays and objects. Equivalent numbers such as `1` and `1.0` now match at
+  every level.
 - PyPI and TestPyPI link to the notes for each new version. After PyPI
   verification passes, the same notes appear in GitHub Releases.
 - JSON help and error responses now include `schema_version` and `kind`.

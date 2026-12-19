@@ -546,6 +546,10 @@ unique, non-empty strings. Unsupported keywords and invalid keyword values,
 including an explicit JSON null for any keyword, make the pipeline invalid
 at load time (`unsupported-json-schema`, exit 3).
 
+`enum` compares JSON values recursively. Booleans are distinct from numbers,
+and numerically equal values such as `1` and `1.0` match. Array order matters.
+Object key order does not.
+
 Validation commands are trusted repository configuration and execute from the
 repository root with the user's permissions. They are argument arrays, never
 shell strings. Full stdout and stderr remain in ignored run storage; manifests
