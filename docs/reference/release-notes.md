@@ -58,6 +58,10 @@
 
 No adapter regeneration or run migration is required.
 
+Python callers of `RunStore.transition_visit` must remove the `transition_target`
+argument. Pass `outcome` and the store will use the target declared by the phase.
+An undeclared outcome now raises `RunStoreError` with `undeclared-outcome`.
+
 If your pipeline writes visit outputs to a reserved path, choose a unique
 path such as `artifacts/{visit:03}-{phase}.md` and start a new run.
 Use regular files for outputs and command logs, with no symlinks in their

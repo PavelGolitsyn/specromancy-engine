@@ -58,7 +58,7 @@ def pipeline(*, max_visits=None, max_traversals=None):
         output_template_path=None, mutation="read-only", allowlist=(),
         completion_criteria=("Write.",), validator=ValidatorConfig("file"),
         commands=(), transition_approval_conditions=(), action_approval_conditions=(), stop_conditions=(),
-        transitions=(TransitionConfig("again", "compose", max_traversals),),
+        transitions=(TransitionConfig("again", "compose", max_traversals), TransitionConfig("done")),
         max_visits=max_visits,
     )
     return PipelineConfig(
@@ -89,16 +89,19 @@ class VisitDecisionTests(unittest.TestCase):
                     self.assertEqual(source, before)
 
     def test_completion_and_transition_have_different_guards(self):
+        config = pipeline()
         for status in ("pending", "active", "awaiting-approval", "completed", "blocked"):
             with self.subTest(status=status):
                 source = manifest(status)
+                current = source["visits"][0]
                 if status == "completed":
                     with self.assertRaises(RunStoreError):
                         decisions.require_incomplete(source, 1)
-                    self.assertFalse(decisions.transition_needed(source, 1, "again", "compose"))
-                    for outcome, target in (("done", "compose"), ("again", None)):
+                    self.assertIsNone(decisions.resolve_transition(config, current, "again"))
+                    for outcome, recorded_target in (("done", "compose"), ("again", None)):
+                        current["transition_target"] = recorded_target
                         with self.assertRaises(RunStoreError) as raised:
-                            decisions.transition_needed(source, 1, outcome, target)
+                            decisions.resolve_transition(config, current, outcome)
                         self.assertEqual(raised.exception.diagnostic_code, "visit-already-completed")
                 else:
                     decisions.require_incomplete(source, 1)
@@ -109,10 +112,11 @@ class VisitDecisionTests(unittest.TestCase):
                     self.assertEqual(sealed["visits"][0]["status"], "completed")
                     self.assertEqual(sealed["status"], source["status"])
                     if status in {"active", "awaiting-approval"}:
-                        self.assertTrue(decisions.transition_needed(source, 1, "again", "compose"))
+                        self.assertEqual(decisions.resolve_transition(config, current, "again"),
+                                         TransitionConfig("again", "compose"))
                     else:
                         with self.assertRaises(RunStoreError):
-                            decisions.transition_needed(source, 1, "again", "compose")
+                            decisions.resolve_transition(config, current, "again")
 
     def test_limit_boundary_counts_and_precedence(self):
         for kind in ("phase", "transition"):
@@ -127,7 +131,8 @@ class VisitDecisionTests(unittest.TestCase):
                     config = pipeline(max_visits=2 if kind == "phase" else None,
                                       max_traversals=2 if kind == "transition" else None)
                     reason = decisions.transition_limit_block(
-                        source, config, source["visits"][0], "again", "compose", timestamp=STAMP,
+                        source, config, source["visits"][0], config.phase("compose").transitions[0],
+                        timestamp=STAMP,
                     )
                     if count < 2:
                         self.assertIsNone(reason)
@@ -137,13 +142,14 @@ class VisitDecisionTests(unittest.TestCase):
                         self.assertEqual(reason["limit"], 2)
                         self.assertEqual(reason["recorded_at"], STAMP)
         source = manifest("completed")
+        config = pipeline(max_visits=1, max_traversals=1)
+        again, done = config.phase("compose").transitions
         reason = decisions.transition_limit_block(
-            source, pipeline(max_visits=1, max_traversals=1), source["visits"][0],
-            "again", "compose", timestamp=STAMP,
+            source, config, source["visits"][0], again, timestamp=STAMP,
         )
         self.assertEqual(reason["reason"], "transition-traversal-limit")
         self.assertIsNone(decisions.transition_limit_block(
-            source, pipeline(max_visits=1), source["visits"][0], "again", None, timestamp=STAMP,
+            source, config, source["visits"][0], done, timestamp=STAMP,
         ))
 
     def test_successor_terminal_and_block_decisions_preserve_evidence(self):

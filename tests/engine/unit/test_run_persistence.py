@@ -272,9 +272,9 @@ class PersistenceProtocolTests(unittest.TestCase):
         check(lambda: store.start_visit(RUN_ID, fixture.pipeline, "compose"), 4, 6,
               updated_offset=2, visit_time=("started_at", 1))
         check(lambda: store.write_visit_output(RUN_ID, 2, "result"), 1, 6)
-        check(lambda: store.transition_visit(RUN_ID, fixture.pipeline, 2, outcome="done", transition_target=None),
+        check(lambda: store.transition_visit(RUN_ID, fixture.pipeline, 2, outcome="done"),
               5, 7, updated_offset=3, visit_time=("completed_at", 2))
-        check(lambda: store.transition_visit(RUN_ID, fixture.pipeline, 2, outcome="done", transition_target=None), 1, 7)
+        check(lambda: store.transition_visit(RUN_ID, fixture.pipeline, 2, outcome="done"), 1, 7)
         check(lambda: store.resume_paused(RUN_ID, fixture.pipeline), 1, 7)
         # mutate always commits, even for a no-op; it resets caller-supplied revisions.
         check(lambda: store.mutate(RUN_ID, "test-mutation", lambda m: m.update(revision=100)),

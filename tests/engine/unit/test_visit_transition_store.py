@@ -94,6 +94,23 @@ class VisitStoreBoundaryTests(unittest.TestCase):
                 self.assertEqual(visit["mutation_baseline"], {"marker": 1} if active else None)
                 self.assertEqual(store.load(RUN_ID)["visits"], [visit])
 
+    def test_undeclared_outcome_leaves_visit_and_events_unchanged(self):
+        fixture = EngineFixture()
+        self.addCleanup(fixture.close)
+        run_id = fixture.engine.initialize("invalid outcome")["action"]["run_id"]
+        fixture.engine.start_phase(run_id, "survey")
+        store = fixture.store
+        directory = store.run_directory(run_id)
+        files = [directory / name for name in ("run.json", "events.jsonl")]
+        before = [path.read_bytes() for path in files]
+
+        # "done" is terminal for publish, but survey cannot select it.
+        with self.assertRaises(RunStoreError) as raised:
+            store.transition_visit(run_id, fixture.pipeline, 1, outcome="done")
+        self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+        self.assertEqual(raised.exception.diagnostic_code, "undeclared-outcome")
+        self.assertEqual([path.read_bytes() for path in files], before)
+
     def test_successor_resource_failure_does_not_seal_or_commit(self):
         fixture = EngineFixture()
         self.addCleanup(fixture.close)
@@ -104,8 +121,7 @@ class VisitStoreBoundaryTests(unittest.TestCase):
         before = tuple((directory / name).read_bytes() for name in ("run.json", "events.jsonl"))
         fixture.pipeline.phase("publish").skill_path.unlink()
         with self.assertRaises(PipelineConfigError) as raised:
-            fixture.store.transition_visit(run_id, fixture.pipeline, 1,
-                                           outcome="continue", transition_target="publish")
+            fixture.store.transition_visit(run_id, fixture.pipeline, 1, outcome="continue")
         self.assertEqual(raised.exception.diagnostic_code, "missing-file")
         self.assertEqual(before, tuple((directory / name).read_bytes()
                                       for name in ("run.json", "events.jsonl")))
@@ -138,13 +154,13 @@ class VisitStoreBoundaryTests(unittest.TestCase):
             return original_open(path, *args, **kwargs)
 
         with patch.object(Path, "open", observe):
-            result = store.transition_visit(
-                RUN_ID, pipeline, 1, outcome="continue", transition_target="publish",
-            )
+            result = store.transition_visit(RUN_ID, pipeline, 1, outcome="continue")
         self.assertTrue(captured)
         self.assertEqual(result["revision"], before["revision"] + 1)
         self.assertEqual(len(store.read_events(RUN_ID)), len(events_before) + 1)
         sealed, successor = result["visits"]
+        self.assertEqual(sealed["transition_target"], "publish")
+        self.assertEqual(successor["phase_id"], "publish")
         self.assertEqual(successor["inputs"][1:], [
             {"reference": reference, **sealed["output"]}
             for reference in ("latest:survey", "visit:1")
@@ -154,9 +170,7 @@ class VisitStoreBoundaryTests(unittest.TestCase):
         snapshot = tuple((directory / name).read_bytes() for name in ("run.json", "events.jsonl"))
         with patch("specromancy_engine._runs.visit_preparation.sha256_file",
                    side_effect=AssertionError("retry must reuse captured resources")):
-            self.assertEqual(store.transition_visit(
-                RUN_ID, pipeline, 1, outcome="continue", transition_target="publish",
-            ), result)
+            self.assertEqual(store.transition_visit(RUN_ID, pipeline, 1, outcome="continue"), result)
         self.assertEqual(snapshot, tuple((directory / name).read_bytes()
                                         for name in ("run.json", "events.jsonl")))
 
@@ -180,7 +194,7 @@ class VisitStoreBoundaryTests(unittest.TestCase):
                     store.write_visit_output(RUN_ID, ordinal, f"output {ordinal}\n")
                     before = store.load(RUN_ID)
                     result = store.transition_visit(
-                        RUN_ID, pipeline, ordinal, outcome="again", transition_target="compose",
+                        RUN_ID, pipeline, ordinal, outcome="again",
                         mutation_result={"head": {"oid": str(ordinal)}},
                         validation_checks=[{"passed": True}], command_results=[{"exit_code": 0}],
                     )
@@ -201,7 +215,7 @@ class VisitStoreBoundaryTests(unittest.TestCase):
                         self.assertEqual(events[-1]["payload"], {"phase_id": "compose", "outcome": "again",
                                          "target": "compose", "paused": False, "next_visit": 2})
                         snapshot = [(directory / name).read_bytes() for name in ("run.json", "events.jsonl")]
-                        store.transition_visit(RUN_ID, pipeline, 1, outcome="again", transition_target="compose")
+                        store.transition_visit(RUN_ID, pipeline, 1, outcome="again")
                         self.assertEqual(snapshot, [(directory / name).read_bytes()
                                                    for name in ("run.json", "events.jsonl")])
                     else:
@@ -216,7 +230,7 @@ class VisitStoreBoundaryTests(unittest.TestCase):
                         self.assertIsNone(blocked["completed_at"])
                         self.assertIsNone(blocked["chosen_outcome"])
                         with self.assertRaises(RunStoreError):
-                            store.transition_visit(RUN_ID, pipeline, 2, outcome="again", transition_target="compose")
+                            store.transition_visit(RUN_ID, pipeline, 2, outcome="again")
                         self.assertEqual(store.load(RUN_ID), result)
 
     def test_pending_captures_provenance_once_and_complete_retains_its_guard(self):
@@ -286,7 +300,7 @@ class OverlappingAttemptTests(unittest.TestCase):
         def overlap(*args):
             evidence = original(*args)
             self.other.store.transition_visit(
-                self.run_id, self.fixture.pipeline, 1, outcome="blocked", transition_target=None,
+                self.run_id, self.fixture.pipeline, 1, outcome="blocked",
             )
             committed.append(self.snapshot())
             return evidence

@@ -100,7 +100,6 @@ class ApprovalService:
             expected_revision=manifest["revision"], expected_status="awaiting-approval",
             approval=approval,
             outcome=approval["outcome"],
-            transition_target=transition.target,
             terminal_result={
                 "outcome": approval["outcome"],
                 "phase": phase.id,
