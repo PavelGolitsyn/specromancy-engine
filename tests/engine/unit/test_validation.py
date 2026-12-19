@@ -132,6 +132,30 @@ class ValidationTests(unittest.TestCase):
         self.write("{")
         self.assert_failure("malformed-json", validator)
 
+    def test_json_enum_rejects_distinct_values(self) -> None:
+        for allowed, value in (
+            (1, True),
+            ([1], [True]),
+            ({"x": False}, {"x": 0}),
+            ({"items": [0.0]}, {"items": [False]}),
+            ([1], [1, 2]),
+            ([1, 2], [2, 1]),
+            ({"x": None}, {"y": None}),
+        ):
+            with self.subTest(allowed=allowed, value=value):
+                validator = ValidatorConfig("json", json_schema={"enum": [allowed]})
+                self.write(json.dumps(value))
+                self.assert_failure("json-schema-failed", validator)
+
+    def test_json_enum_matches_equivalent_values(self) -> None:
+        validator = ValidatorConfig(
+            "json", json_schema={"enum": [1, {"items": [1.0], "enabled": False}]}
+        )
+        for value in (1.0, {"enabled": False, "items": [1]}):
+            with self.subTest(value=value):
+                self.write(json.dumps(value))
+                validate_artifact(self.run, "output.md", validator)
+
     def test_unsupported_schema_keyword_fails_definition(self) -> None:
         with self.assertRaises(SchemaDefinitionError):
             validate_schema_definition({"type": "string", "minLength": 1})

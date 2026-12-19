@@ -129,9 +129,7 @@ def _validate_json_value(
     if expected is not None and not _matches_type(value, expected):
         errors.append({"path": location, "message": f"expected {expected}"})
         return
-    if "enum" in schema and not any(
-        type(value) is type(item) and value == item for item in schema["enum"]
-    ):
+    if "enum" in schema and not any(_json_equal(value, item) for item in schema["enum"]):
         errors.append({"path": location, "message": "value is not in enum"})
     if "pattern" in schema and isinstance(value, str) and re.search(schema["pattern"], value) is None:
         errors.append({"path": location, "message": "string does not match pattern"})
@@ -160,6 +158,22 @@ def _validate_json_value(
     if isinstance(value, list) and "items" in schema:
         for index, item in enumerate(value):
             _validate_json_value(item, schema["items"], f"{location}[{index}]", errors)
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    """Compare decoded JSON values, keeping booleans distinct from numbers."""
+
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right)
+        )
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _json_equal(left[key], right[key]) for key in left
+        )
+    return left == right
 
 
 def _matches_type(value: Any, expected: str) -> bool:

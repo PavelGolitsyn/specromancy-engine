@@ -189,6 +189,7 @@ class CliContractTests(unittest.TestCase):
             ("artifacts//{output_name}", "{visit:03}-result.md", "artifact_pattern"),
             ("artifacts/{output_name}", "./result.md", "output_name"),
             ("artifacts/{output_name:.1}/result.md", ".hidden", "artifact_pattern"),
+            (".", "result.md", "artifact_pattern"),
             ("{output_name}", "commands/002-01-stdout.txt", "artifact_pattern"),
             ("commands/{visit:03}-01-stderr.txt", "result.md", "artifact_pattern"),
             ("Commands/log.txt/result.md", "result.md", "artifact_pattern"),
