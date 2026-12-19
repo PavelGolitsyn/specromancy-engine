@@ -12,12 +12,16 @@ from ..exit_codes import ExitCode
 from .._runs.run_records import RunRecord
 
 
-def select_outcome(phase: PhaseConfig, requested: str | None) -> str:
-    outcomes = [
+def successful_outcomes(phase: PhaseConfig) -> list[str]:
+    return [
         transition.outcome
         for transition in phase.transitions
         if transition.outcome != BLOCKED_OUTCOME
     ]
+
+
+def select_outcome(phase: PhaseConfig, requested: str | None) -> str:
+    outcomes = successful_outcomes(phase)
     if requested is not None:
         if requested not in outcomes:
             raise EngineError(

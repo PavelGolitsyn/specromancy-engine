@@ -31,12 +31,15 @@ user. Never guess the ID or initialize a second run. Existing-run commands
 resolve the pipeline from persisted provenance.
 
 1. Run `specromancy status RUN_ID --json`.
-2. If the run is awaiting agent work, use its recorded phase and next command
-   to start or resume that visit. Load and follow the canonical skill named by
-   the emitted action packet.
+2. For an awaiting-agent or active run, use `specromancy phase RUN_ID PHASE --json`
+   with the recorded phase to start or resume that visit. Load and follow the
+   canonical skill named by the emitted action packet.
 3. Read only the resolved inputs, honor the visit's mutation policy, write its
-   exact output, handle declared approval or stop conditions, and run the
-   packet's validation command.
+   exact output, and handle declared approval or stop conditions. When ready
+   to validate, run `action.final_validation_command` if present. If
+   `action.required_input` is set, choose an outcome from `choices["--outcome"]`
+   according to the phase skill and append `--outcome` and that value to
+   `command_prefix`. Run the resulting command.
 4. Query status again and repeat only while the recorded state requests
    another agent action.
 5. Stop immediately for a configured pause, approval, block, validation failure,

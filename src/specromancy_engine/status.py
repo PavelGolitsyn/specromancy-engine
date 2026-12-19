@@ -7,10 +7,14 @@ from typing import Any
 
 from ._config.config_models import PipelineConfig
 from ._engine.approvals import approved_record
+from ._engine.command_guidance import (
+    NextStep, render_required_input, replacement_request, validation_step,
+)
+from ._engine.provenance import pipeline_matches
 from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
 
 
-STATUS_SCHEMA_VERSION = 1
+STATUS_SCHEMA_VERSION = 2
 
 
 def describe_approval(manifest: RunRecord, approval: ApprovalRecord) -> dict[str, Any]:
@@ -55,6 +59,7 @@ def build_status(
         if visit["status"] == "completed"
     ]
     pending_approval = latest_approval(manifest, "pending")
+    command, required_input = _next_step(manifest, pipeline)
     return {
         "schema_version": STATUS_SCHEMA_VERSION,
         "run_id": manifest["run_id"],
@@ -77,37 +82,63 @@ def build_status(
         "pending_approval": describe_approval(manifest, pending_approval) if pending_approval else None,
         "block": manifest["block_reason"],
         "terminal_result": manifest["terminal_result"],
-        "next_command": next_command(manifest),
+        "next_command": command,
+        "required_input": required_input,
         "warnings": list(warnings or []),
     }
 
 
-def next_command(manifest: RunRecord) -> list[str] | None:
+def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep:
     run_id = manifest["run_id"]
+    state = manifest["status"]
+    if state == "paused":
+        return ["specromancy", "resume", run_id], None
+    if state == "blocked":
+        return ["specromancy", "status", run_id], None
     current = current_visit(manifest)
-    if manifest["status"] == "awaiting-agent" and current is not None:
-        return ["specromancy", "phase", run_id, current["phase_id"]]
-    if manifest["status"] == "active" and current is not None:
+    if current is None:
+        return None, None
+    if state == "awaiting-agent":
+        return ["specromancy", "phase", run_id, current["phase_id"]], None
+    if state == "active":
         if any(record.get("kind") == "action" and record.get("visit_number") == current["ordinal"]
                and record.get("status") in {"approved", "declined"} for record in manifest["approvals"]):
-            return ["specromancy", "phase", run_id, current["phase_id"]]
-        return ["specromancy", "validate", run_id, current["phase_id"]]
-    if manifest["status"] == "awaiting-approval" and current is not None:
+            return ["specromancy", "phase", run_id, current["phase_id"]], None
+    elif state == "awaiting-approval":
         pending = latest_approval(
             manifest, "pending", visit_number=current["ordinal"]
         )
         if pending:
             return describe_approval(manifest, pending).get(
                 "approve_command", ["specromancy", "approve", run_id, current["phase_id"]]
-            )
+            ), None
         if approved_record(manifest, current["ordinal"]) is not None:
-            return ["specromancy", "run", run_id]
-        return ["specromancy", "request-approval", run_id]
-    if manifest["status"] == "paused":
-        return ["specromancy", "resume", run_id]
-    if manifest["status"] == "blocked":
-        return ["specromancy", "status", run_id]
-    return None
+            return ["specromancy", "run", run_id], None
+    else:
+        return None, None
+
+    # Only the original graph can supply valid reasons and outcomes.
+    if pipeline is None or not pipeline_matches(pipeline, manifest):
+        return None, None
+    phase = next((p for p in pipeline.phases if p.id == current["phase_id"]), None)
+    if phase is None:
+        return None, None
+    if state == "active":
+        return validation_step(run_id, phase)
+    for number in range(len(manifest["approvals"]), 0, -1):
+        record = manifest["approvals"][number - 1]
+        if (record.get("visit_number") == current["ordinal"]
+                and record.get("kind") == "transition" and record.get("status") == "stale"):
+            return replacement_request(run_id, phase, number)
+    return None, None
+
+
+def render_next_step(status: dict[str, Any]) -> str:
+    if status["next_command"] is not None:
+        return "Next: " + shlex.join(status["next_command"])
+    if status["required_input"] is not None:
+        return render_required_input(status["required_input"])
+    return ""
 
 
 def render_status(status: dict[str, Any]) -> str:
@@ -126,8 +157,8 @@ def render_status(status: dict[str, Any]) -> str:
         lines.append(render_approval(status["pending_approval"]))
     if status["block"] is not None:
         lines.append(f"Block: {status['block']}")
-    if status["next_command"] is not None:
-        lines.append("Next: " + " ".join(status["next_command"]))
+    if guidance := render_next_step(status):
+        lines.append(guidance)
     for warning in status["warnings"]:
         lines.append(f"Warning: {warning['message']}")
     return "\n".join(lines)

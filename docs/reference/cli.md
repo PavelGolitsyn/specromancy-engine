@@ -38,7 +38,7 @@ specromancy validate RUN_ID PHASE
   This copies request content; it does not introduce arbitrary file selectors
   for phase inputs. See the [complete walkthrough](../../examples/release-documentation/README.md).
 - `status RUN_ID` reports current persisted state, warnings, and the next command
-  without advancing the workflow. Loading may append a recovery event for an
+  or required choices without advancing the workflow. Loading may append a recovery event for an
   interrupted manifest commit, as described in the persistence contract.
 - `resume RUN_ID` reconstructs the next boundary from disk. For a paused run it
   atomically releases the checkpoint and returns the pending successor action;
@@ -60,6 +60,20 @@ specromancy validate RUN_ID PHASE
   Both retries preserve the saved transition.
 - `run RUN_ID` performs deterministic CLI work until the next agent, pause,
   approval, block, failure, or terminal boundary. It never launches a harness.
+
+For a branching phase, the action packet and active validation guidance show
+the available outcomes. For example, a phase with two successful outcomes
+and a blocking route might show the following in `status`.
+
+```text
+Required choices:
+  --outcome  done, alternate
+Usage: specromancy validate RUN_ID collect --outcome OUTCOME
+```
+
+In JSON, append `"--outcome"` and the selected value from
+`required_input.choices["--outcome"]` to `required_input.command_prefix`.
+The corresponding `final_validation_command` or `next_command` field is null.
 
 Existing-run commands select the original graph from validated persisted ID,
 path, version and hash. An optional `--pipeline ID` must agree with that run.
@@ -84,14 +98,32 @@ The phase must declare the requested reason. You can omit `--reason` when the
 two approval lists contain one reason in total. For an action, give the exact
 proposed change in nonblank `--details` and omit `--outcome`. The request
 returns exit 7 and shows its number and decision commands. A grant or decline
-returns exit 8 with the same active visit's action packet. Run the packet's
-final validation command after completing the work.
+returns exit 8 with the same active visit's action packet. Follow the packet's
+validation guidance after completing the work.
 
 A transition request validates the output and commands and binds the output hash
 and selected outcome. Supply `--outcome` for multiple successful outcomes.
 Granting the request rechecks the binding, validates again, and follows the
 saved transition. The unnumbered `approve RUN_ID PHASE` form remains available
 for transition approvals. `decline` applies only to actions.
+
+After `stale-approval` (7), use `status`, `run` or `resume` to see how to
+request transition approval again. If the pipeline changed, restore it first.
+When the phase leaves a choice, the CLI lists the allowed values and shows
+the command syntax. For example, a phase with two reasons and two successful
+outcomes might show the following guidance.
+
+```text
+Previous approval request #1 is stale.
+Required choices:
+  --reason  ship, review
+  --outcome  done, other
+Usage: specromancy request-approval RUN_ID --reason REASON --outcome OUTCOME
+```
+
+Choose values for the current output. The new request receives its own number
+and requires approval. If there is only one possible request, the CLI supplies
+the complete command.
 
 Run and visit state, exact details, and request number identify the decision.
 An exact pending retry returns the same record. A competing request, a decision

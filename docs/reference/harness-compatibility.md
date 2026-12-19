@@ -45,7 +45,7 @@ discovery and invocation depend on each harness and its trust settings.
 
 ## Persisted-state workflow
 
-Initialize a run with `specromancy init DESCRIPTION --pipeline ID --json` and retain its returned run ID. For an existing run, use `specromancy status RUN_ID --json` or `specromancy resume RUN_ID --json`. When the CLI emits an action packet, load the exact `skill.absolute_path` it records, honor its mutation policy, and execute its recorded final validation command. Conversation history is never run state.
+Initialize a run with `specromancy init DESCRIPTION --pipeline ID --json` and retain its returned run ID. For an existing run, use `specromancy status RUN_ID --json` or `specromancy resume RUN_ID --json`. When the CLI emits an action packet, load the exact `skill.absolute_path` it records, honor its mutation policy, and follow its [validation guidance](contracts.md#command-guidance). Conversation history is never run state.
 
 ## Hermes repository trust
 

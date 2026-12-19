@@ -19,7 +19,7 @@ from .errors import SpecromancyError, UsageError
 from .exit_codes import EXIT_CODE_DESCRIPTIONS, ExitCode
 from ._cli.pipeline_selection import selected_pipeline as _selected_pipeline
 from .registry import load_registry
-from .status import render_approval, render_status
+from .status import render_approval, render_next_step, render_status
 
 ACTIONABLE_CODES = frozenset(
     {
@@ -184,6 +184,8 @@ def _write_payload(payload: dict[str, Any], stream: TextIO, as_json: bool) -> No
         approval = payload.get("approval")
         if approval is not None:
             stream.write("\n" + render_approval(approval))
+        elif guidance := render_next_step(payload["status"]):
+            stream.write("\n" + guidance)
     else:
         stream.write(payload["message"])
     stream.write("\n")

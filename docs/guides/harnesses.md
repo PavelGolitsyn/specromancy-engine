@@ -140,17 +140,19 @@ overwrite option. See the [adapter contract](../reference/contracts.md#filesyste
 
 Any harness may stop after any visit. A later process—or a different supported
 harness—can run `specromancy status RUN_ID --json` and continue from the
-recorded next command. A configured pause reports `resume` as that command and
+recorded next command or supply the choices listed in `required_input`.
+A configured pause reports `resume` as that command and
 cannot be bypassed by invoking its pending phase directly. Conversation
 transcripts, harness task identifiers, and adapter-local state are never
 required for recovery.
 
-Recorded `next_command` argv relies on the consumer working directory. From
-elsewhere, add `--root /absolute/path/to/consumer`. The action packet's
-`final_validation_command` already includes the absolute root and can be
-executed unchanged from another directory. Preserve argv boundaries, including
-descriptions containing spaces; prompt placeholders must be substituted as
-arguments, not evaluated as shell code.
+Status commands and prefixes rely on the consumer working directory. From
+elsewhere, add `--root /absolute/path/to/consumer`. An action packet includes
+the absolute root in both `final_validation_command` and the alternative
+`required_input.command_prefix`. For a branching phase, append `--outcome` and
+the value selected by the phase skill to that prefix. Preserve each argument
+as a separate array element, including descriptions containing spaces.
+Never evaluate prompt placeholders as shell code.
 
 See [harness-compatibility.md](../reference/harness-compatibility.md) for the compact matrix
 and generated-file ownership policy.

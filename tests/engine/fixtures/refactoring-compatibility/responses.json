@@ -5,7 +5,7 @@
     "code": 8,
     "message": "run 20261003T120000Z-01020304 initialized; agent action is required",
     "action": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "visit_id": 1,
       "visit_attempt": 1,
@@ -56,14 +56,25 @@
         "z-next",
         "a-stop"
       ],
-      "final_validation_command": [
-        "specromancy",
-        "--root",
-        "<ROOT>",
-        "validate",
-        "20261003T120000Z-01020304",
-        "compose"
-      ]
+      "final_validation_command": null,
+      "required_input": {
+        "kind": "validation",
+        "cause": "outcome-required",
+        "command_prefix": [
+          "specromancy",
+          "--root",
+          "<ROOT>",
+          "validate",
+          "20261003T120000Z-01020304",
+          "compose"
+        ],
+        "choices": {
+          "--outcome": [
+            "z-next",
+            "a-stop"
+          ]
+        }
+      }
     }
   },
   "action-active": {
@@ -72,7 +83,7 @@
     "code": 8,
     "message": "phase compose is active; agent action is required",
     "action": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "visit_id": 1,
       "visit_attempt": 1,
@@ -123,14 +134,25 @@
         "z-next",
         "a-stop"
       ],
-      "final_validation_command": [
-        "specromancy",
-        "--root",
-        "<ROOT>",
-        "validate",
-        "20261003T120000Z-01020304",
-        "compose"
-      ]
+      "final_validation_command": null,
+      "required_input": {
+        "kind": "validation",
+        "cause": "outcome-required",
+        "command_prefix": [
+          "specromancy",
+          "--root",
+          "<ROOT>",
+          "validate",
+          "20261003T120000Z-01020304",
+          "compose"
+        ],
+        "choices": {
+          "--outcome": [
+            "z-next",
+            "a-stop"
+          ]
+        }
+      }
     }
   },
   "approval": {
@@ -164,7 +186,7 @@
       ]
     },
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -219,6 +241,7 @@
         "--request",
         "1"
       ],
+      "required_input": null,
       "warnings": []
     }
   },
@@ -228,7 +251,7 @@
     "code": 13,
     "message": "outcome 'z-next' recorded; run paused at checkpoint",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -266,6 +289,7 @@
         "resume",
         "20261003T120000Z-01020304"
       ],
+      "required_input": null,
       "warnings": []
     }
   },
@@ -275,7 +299,7 @@
     "code": 8,
     "message": "run resumed",
     "action": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "visit_id": 2,
       "visit_attempt": 1,
@@ -340,7 +364,8 @@
         "validate",
         "20261003T120000Z-01020304",
         "seal"
-      ]
+      ],
+      "required_input": null
     }
   },
   "terminal": {
@@ -349,7 +374,7 @@
     "code": 0,
     "message": "run completed with outcome 'done'",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -396,6 +421,7 @@
         "visit_number": 2
       },
       "next_command": null,
+      "required_input": null,
       "warnings": []
     }
   },
@@ -405,7 +431,7 @@
     "code": 9,
     "message": "run is blocked",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -439,6 +465,7 @@
         "status",
         "20261003T120000Z-01020304"
       ],
+      "required_input": null,
       "warnings": []
     }
   }

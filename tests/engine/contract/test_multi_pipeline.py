@@ -190,6 +190,58 @@ class WorkflowOnlyContractTests(PipelineCLICase):
 
 
 class MultiPipelineContractTests(PipelineCLICase):
+    def test_branching_validation_requires_a_choice_in_action_and_status(self) -> None:
+        path = self.root / "workflow/pipelines/alpha.toml"
+        graph = path.read_text().replace('["done"]', '["done", "blocked", "alternate"]')
+        graph = graph.replace("stop_conditions = []", 'stop_conditions = ["stop"]')
+        path.write_text(graph + '[[phases.transitions]]\noutcome = "blocked"\n'
+                                '[[phases.transitions]]\noutcome = "alternate"\n')
+        for source, cwd in (("action", ROOT), ("status", self.root)):
+            with self.subTest(source=source):
+                initial = self.initialize("alpha")
+                run_id = initial["run_id"]
+                action = self.command("run", run_id)[1]["action"]
+                status = self.command("status", run_id)[1]["status"]
+                self.assertIsNone(initial["final_validation_command"])
+                self.assertIsNone(action["final_validation_command"])
+                self.assertIsNone(status["next_command"])
+                self.assertEqual(initial["required_input"], action["required_input"])
+                suffix = ["validate", run_id, "compose"]
+                expected = {
+                    "kind": "validation", "cause": "outcome-required",
+                    "choices": {"--outcome": ["done", "alternate"]},
+                    "command_prefix": ["specromancy", *suffix],
+                }
+                self.assertEqual(status["required_input"], expected)
+                expected["command_prefix"] = ["specromancy", "--root", str(self.root), *suffix]
+                self.assertEqual(action["required_input"], expected)
+                for verb in ("resume", "status"):
+                    text = self.invoke(verb, run_id).stdout
+                    self.assertIn("--outcome  done, alternate", text)
+                    self.assertIn(f"validate {run_id} compose --outcome OUTCOME", text)
+                    self.assertNotIn("stale", text)
+
+                Path(action["output"]["absolute_path"]).write_text("## Result\nEvidence.\n")
+                required = (action if source == "action" else status)["required_input"]
+                argv = [*required["command_prefix"], "--outcome", required["choices"]["--outcome"][1]]
+                result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+                self.assertEqual(result.returncode, ExitCode.SUCCESS, result.stderr)
+                terminal = self.command("status", run_id)[1]["status"]["terminal_result"]
+                self.assertEqual(terminal["outcome"], "alternate")
+
+    def test_stop_only_phase_does_not_advertise_validation(self) -> None:
+        path = self.root / "workflow/pipelines/alpha.toml"
+        graph = path.read_text().replace('"done"', '"blocked"')
+        path.write_text(graph.replace("stop_conditions = []", 'stop_conditions = ["stop"]'))
+        run_id = self.initialize("alpha")["run_id"]
+        action = self.command("run", run_id)[1]["action"]
+        status = self.command("status", run_id)[1]["status"]
+        self.assertIsNone(action["final_validation_command"])
+        self.assertIsNone(action["required_input"])
+        self.assertIsNone(status["next_command"])
+        self.assertIsNone(status["required_input"])
+        self.assertEqual(self.command("block", run_id, "--reason", "stop")[0], ExitCode.RUN_BLOCKED)
+
     def test_init_requires_registered_id_even_for_one_pipeline(self) -> None:
         for ids in (("alpha", "beta"), ("alpha",)):
             self.fixture.register(*ids)
@@ -240,10 +292,13 @@ class MultiPipelineContractTests(PipelineCLICase):
         (self.root / "workflow/pipelines/beta.toml").write_text("invalid [", encoding="utf-8")
         code, payload = self.command("resume", run_id)
         self.assertEqual(code, ExitCode.AGENT_ACTION_REQUIRED, payload)
+        self.assertEqual(self.command("run", run_id)[0], ExitCode.AGENT_ACTION_REQUIRED)
         path = self.root / "workflow/pipelines/alpha.toml"
         path.write_text(path.read_text().replace("\nversion = 1", "\nversion = 2"), encoding="utf-8")
         code, payload = self.command("status", run_id)
         self.assertEqual(code, ExitCode.SUCCESS, payload)
+        self.assertIsNone(payload["status"]["next_command"])
+        self.assertIsNone(payload["status"]["required_input"])
         self.assertIn("pipeline-drift", {item["code"] for item in payload["status"]["warnings"]})
         code, payload = self.command("resume", run_id)
         self.assertEqual(code, ExitCode.INVALID_PIPELINE, payload)

@@ -126,6 +126,80 @@ class ActionApprovalTests(unittest.TestCase):
         self.assertEqual(self.invocations.read_text().splitlines(), ["check"] * 3)
         self.assertEqual(self.events(run_id).count("visit-transitioned"), 1)
 
+    def test_stale_transition_reports_only_eligible_replacement_choices(self):
+        source = self.source.replace(f'["{TRANSITION}"]', '["ship", "review"]')
+        source = source.replace('["done"]', '["done", "other", "blocked"]')
+        self.path.write_text(source + '[[phases.transitions]]\noutcome = "blocked"\n'
+                                      '[[phases.transitions]]\noutcome = "other"\n')
+        run_id = self.cli(8, "init", "--pipeline", "alpha", "Record a result")["action"]["run_id"]
+        self.cli(8, "run", run_id)
+        self.allow_check.touch()
+        self.store.write_visit_output(run_id, 1, "# Result\nEvidence.\n")
+        command = ["specromancy", "request-approval", run_id]
+        self.cli(7, *command[1:], "--reason", "ship", "--outcome", "done")
+        self.store.write_visit_output(run_id, 1, "# Result\nEdited.\n")
+        stale = self.cli(7, "approve", run_id, "compose")
+        self.assertEqual(stale["details"]["error_code"], "stale-approval")
+        before = self.store.load(run_id)
+        events = self.store.read_events(run_id)
+
+        for verb, code in (("status", 0), ("run", 7), ("resume", 7)):
+            status = self.cli(code, verb, run_id)["status"]
+            self.assertIsNone(status["pending_approval"])
+            self.assertIsNone(status["next_command"])
+            required = status["required_input"]
+            self.assertEqual(required, {
+                "kind": "transition-approval", "cause": "stale-approval", "previous_request": 1,
+                "command_prefix": command,
+                "choices": {"--reason": ["ship", "review"], "--outcome": ["done", "other"]},
+            })
+            text = self.cli(code, verb, run_id, as_json=False)
+            self.assertIn("request #1 is stale", text)
+            self.assertIn("--reason  ship, review", text)
+            self.assertIn("--outcome  done, other", text)
+            self.assertIn(f"Usage: specromancy request-approval {run_id} --reason REASON --outcome OUTCOME", text)
+        self.assertEqual(self.store.load(run_id), before)
+        self.assertEqual(self.store.read_events(run_id), events)
+        self.assertEqual(self.invocations.read_text().splitlines(), ["check"])
+
+        replacement = self.cli(7, *required["command_prefix"][1:], "--reason", "review", "--outcome", "other")
+        self.assertIsNone(replacement["status"]["required_input"])
+        self.assertEqual(replacement["approval"]["request_number"], 2)
+        result = self.cli(0, *replacement["status"]["next_command"][1:])
+        self.assertEqual(result["status"]["terminal_result"]["outcome"], "other")
+
+    def test_stale_transition_supplies_fixed_arguments_and_asks_only_for_missing_choices(self):
+        for reasons, actions, outcomes, fixed, choices in (
+            (["ship"], [], ["done"], [], {}),
+            (["ship"], [ACTION], ["done"], ["--reason", "ship"], {}),
+            (["ship", "review"], [], ["done"], [], {"--reason": ["ship", "review"]}),
+            (["ship"], [ACTION], ["done", "other"], ["--reason", "ship"], {"--outcome": ["done", "other"]}),
+        ):
+            with self.subTest(reasons=reasons, actions=actions, outcomes=outcomes):
+                source = self.source.replace(f'["{TRANSITION}"]', json.dumps(reasons))
+                source = source.replace(f'["{ACTION}"]', json.dumps(actions))
+                source = source.replace('["done"]', json.dumps(outcomes))
+                if len(outcomes) > 1:
+                    source += '[[phases.transitions]]\noutcome = "other"\n'
+                self.path.write_text(source)
+                self.engine = Engine(load_pipeline(self.path, self.root))
+                run_id = self.start()
+                self.allow_check.touch()
+                self.store.write_visit_output(run_id, 1, "# Result\nEvidence.\n")
+                self.engine.request_approval(run_id, reason="ship", outcome="done" if len(outcomes) > 1 else None)
+                self.store.write_visit_output(run_id, 1, "# Result\nEdited.\n")
+                self.cli(7, "approve", run_id, "compose")
+                status = self.engine.status(run_id)["status"]
+                command = ["specromancy", "request-approval", run_id, *fixed]
+                if choices:
+                    self.assertIsNone(status["next_command"])
+                    self.assertEqual(status["required_input"]["command_prefix"], command)
+                    self.assertEqual(status["required_input"]["choices"], choices)
+                else:
+                    self.assertIsNone(status["required_input"])
+                    self.assertEqual(status["next_command"], command)
+                    self.cli(7, *status["next_command"][1:])
+
     def test_only_a_matching_request_can_resume_a_granted_transition(self):
         source = self.source.replace(f'["{TRANSITION}"]', '["release", "accept"]')
         source = source.replace('["done"]', '["done", "defer"]')

@@ -39,7 +39,8 @@ assert not unexpected, unexpected
             "_runs.run_records", "_runs.run_validation", "_runs.run_identity", "_runs.run_errors",
             "_runs.run_persistence", "_runs.visit_transitions", "_runs.visit_preparation",
             "_engine.engine_errors", "_engine.provenance", "_engine.validation_service", "_engine.responses",
-            "_engine.approvals", "_engine.command_decisions", "_engine.approval_service",
+            "_engine.approvals", "_engine.command_decisions", "_engine.command_guidance",
+            "_engine.approval_service",
             "_cli.cli_commands", "_adapters.adapter_config", "_adapters.adapter_contracts", "_adapters.adapter_sources",
             "_adapters.adapter_rendering", "_adapters.adapter_ownership",
         )
@@ -57,7 +58,7 @@ assert not unexpected, unexpected
                 forbidden.extend(("config_phase_parser", "config_models", "schema_validation"))
             if module in {"engine_errors", "provenance", "validation_service", "responses", "approvals"}:
                 forbidden.append("run_store")
-            if module in {"approvals", "command_decisions"}:
+            if module in {"approvals", "command_decisions", "command_guidance"}:
                 forbidden.extend(("run_store", "run_persistence", "run_identity",
                                   "approval_service", "validation_service",
                                   "responses", "provenance", "commands"))

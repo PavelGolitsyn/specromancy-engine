@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ._config.config_models import PipelineConfig
+from ._engine.command_guidance import render_required_input, validation_step
 from ._runs.run_records import RunRecord, SealedArtifactRecord, VisitRecord
 
 
-ACTION_PACKET_SCHEMA_VERSION = 1
+ACTION_PACKET_SCHEMA_VERSION = 2
 
 
 def build_action_packet(
@@ -24,14 +25,9 @@ def build_action_packet(
     run_directory = (
         pipeline.repository_root / ".specromancy" / "runs" / manifest["run_id"]
     )
-    validate_command = [
-        "specromancy",
-        "--root",
-        str(pipeline.repository_root),
-        "validate",
-        manifest["run_id"],
-        phase.id,
-    ]
+    validate_command, required_input = validation_step(
+        manifest["run_id"], phase, root=pipeline.repository_root
+    )
     return {
         "schema_version": ACTION_PACKET_SCHEMA_VERSION,
         "run_id": manifest["run_id"],
@@ -86,6 +82,7 @@ def build_action_packet(
         "stop_conditions": list(phase.stop_conditions),
         "outcomes": [transition.outcome for transition in phase.transitions],
         "final_validation_command": validate_command,
+        "required_input": required_input,
     }
 
 
@@ -108,6 +105,12 @@ def render_action_packet(packet: dict[str, Any]) -> str:
         reasons = packet[f"{kind}_approval_conditions"]
         if reasons:
             approval_reasons.append(f"{kind.capitalize()} approval reasons: {', '.join(reasons)}")
+    if packet["required_input"] is not None:
+        validation = render_required_input(packet["required_input"])
+    elif packet["final_validation_command"] is not None:
+        validation = "Validate: " + shlex.join(packet["final_validation_command"])
+    else:
+        validation = "No validation outcome is available."
     return "\n".join(
         (
             f"Run: {packet['run_id']}",
@@ -123,8 +126,7 @@ def render_action_packet(packet: dict[str, Any]) -> str:
               for a in packet["action_decisions"]),
             "Completion criteria:",
             criteria or "- none",
-            "Validate: "
-            + shlex.join(str(part) for part in packet["final_validation_command"]),
+            validation,
         )
     )
 
