@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..actions import build_action_packet
-from .approvals import pending_approval
+from .approvals import approved_record, pending_approval
 from .._config.config_models import PipelineConfig
 from ..contracts import RESPONSE_SCHEMA_VERSION
 from ..exit_codes import ExitCode
@@ -48,10 +48,15 @@ def response_for_state(
     if manifest["status"] in {"awaiting-agent", "active"} and visit is not None:
         return action_response(pipeline, manifest, visit, message)
     if manifest["status"] == "awaiting-approval":
-        approval = pending_approval(
-            manifest, visit["ordinal"] if visit is not None else -1
-        )
-        return approval_response(pipeline, manifest, approval, "approval is required")
+        ordinal = visit["ordinal"] if visit is not None else -1
+        approval = pending_approval(manifest, ordinal)
+        if approval is not None:
+            message = "approval is required"
+        elif approved_record(manifest, ordinal) is not None:
+            message = "transition approved, run again to retry validation"
+        else:
+            message = "a new transition approval request is required"
+        return approval_response(pipeline, manifest, approval, message)
     if manifest["status"] == "paused":
         return paused_response(pipeline, manifest, message)
     if manifest["status"] == "blocked":

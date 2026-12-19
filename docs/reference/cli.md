@@ -93,6 +93,24 @@ Granting the request rechecks the binding, validates again, and follows the
 saved transition. The unnumbered `approve RUN_ID PHASE` form remains available
 for transition approvals. `decline` applies only to actions.
 
+After `stale-approval` (7), use `status`, `run` or `resume` to see how to
+request transition approval again. If the pipeline changed, restore it first.
+When the phase leaves a choice, the CLI lists the allowed values and shows
+the command syntax. For example, a phase with two reasons and two successful
+outcomes might show the following guidance.
+
+```text
+Previous approval request #1 is stale.
+Required choices:
+  --reason  ship, review
+  --outcome  done, other
+Usage: specromancy request-approval RUN_ID --reason REASON --outcome OUTCOME
+```
+
+Choose values for the current output. The new request receives its own number
+and requires approval. If there is only one possible request, the CLI supplies
+the complete command.
+
 Run and visit state, exact details, and request number identify the decision.
 An exact pending retry returns the same record. A competing request, a decision
 for a different record while one is pending, or a reversed decision returns

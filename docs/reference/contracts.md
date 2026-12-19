@@ -485,6 +485,21 @@ represented by the strings `"inf"`, `"-inf"`, and `"nan"`.
 A phase action includes `action`. An approval request includes `approval` and
 `status`. Paused, read-only, and terminal workflow responses include `status`.
 
+The nested `status` object uses schema version 2. After a stale transition,
+`status`, `run` and `resume` return the same recovery guidance. With the
+original pipeline available and no pending request or grant, an unambiguous
+replacement has a complete `next_command` and null `required_input`. When a
+choice remains, `next_command` is null and `required_input` contains
+`kind` (`transition-approval`), `cause` (`stale-approval`), the one-based
+`previous_request`, a `command_prefix` argv and a `choices` object.
+
+Append each flag in `choices` and one of its listed values to `command_prefix`.
+`--reason` lists only transition reasons and `--outcome` excludes `blocked`.
+When a single transition reason shares a phase with action reasons, the
+command already includes that reason. Pipeline drift suppresses replacement
+guidance until the original graph is restored. In all other states
+`required_input` is null.
+
 An action packet uses schema version 1 and contains stable keys for `run_id`,
 `visit_id`, `visit_attempt`, `visit_status`, `phase`, `skill`, `inputs`,
 `output`, `template`, `mutation`, `completion_criteria`, `validation`,

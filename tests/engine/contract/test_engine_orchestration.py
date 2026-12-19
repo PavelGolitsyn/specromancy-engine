@@ -308,6 +308,11 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                     events = fixture.store.read_events(RUN_ID)
                     self.assertEqual(events[-1]["type"], "approval-invalidated")
                     self.assertEqual(events[-1]["payload"], {"mismatches": mismatches})
+                    if drift == "pipeline":
+                        status = restarted.status(RUN_ID)["status"]
+                        self.assertIsNone(status["next_command"])
+                        self.assertIsNone(status["required_input"])
+                        self.assertEqual(status["warnings"][0]["code"], "pipeline-drift")
                     with self.assertRaises(EngineError):
                         restarted.approve(RUN_ID, "compose")
                     self.assertEqual(fixture.store.load(RUN_ID), after)
@@ -339,6 +344,9 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                     self.assertEqual(after["revision"], before["revision"] + 1 + attempt)
                     self.assertEqual(after["status"], "awaiting-approval")
                     self.assertEqual(after["approvals"][0]["status"], "approved")
+                    resumed = restarted.resume(run_id)["status"]
+                    self.assertEqual(resumed["next_command"], ["specromancy", "run", run_id])
+                    self.assertIsNone(resumed["required_input"])
                     visit = after["visits"][0]
                     self.assertEqual(visit["command_results"][0]["exit_code"], 1)
                     self.assertEqual(visit["validation_checks"][0]["status"], "passed")

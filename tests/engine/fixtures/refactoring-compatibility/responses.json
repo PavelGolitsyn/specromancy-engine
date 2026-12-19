@@ -164,7 +164,7 @@
       ]
     },
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -219,6 +219,7 @@
         "--request",
         "1"
       ],
+      "required_input": null,
       "warnings": []
     }
   },
@@ -228,7 +229,7 @@
     "code": 13,
     "message": "outcome 'z-next' recorded; run paused at checkpoint",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -266,6 +267,7 @@
         "resume",
         "20261003T120000Z-01020304"
       ],
+      "required_input": null,
       "warnings": []
     }
   },
@@ -349,7 +351,7 @@
     "code": 0,
     "message": "run completed with outcome 'done'",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -396,6 +398,7 @@
         "visit_number": 2
       },
       "next_command": null,
+      "required_input": null,
       "warnings": []
     }
   },
@@ -405,7 +408,7 @@
     "code": 9,
     "message": "run is blocked",
     "status": {
-      "schema_version": 1,
+      "schema_version": 2,
       "run_id": "20261003T120000Z-01020304",
       "pipeline": {
         "id": "compatibility",
@@ -439,6 +442,7 @@
         "status",
         "20261003T120000Z-01020304"
       ],
+      "required_input": null,
       "warnings": []
     }
   }

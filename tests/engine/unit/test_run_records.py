@@ -9,7 +9,7 @@ from specromancy_engine._runs import run_errors, run_identity, run_records
 from specromancy_engine import run_store
 from specromancy_engine._runs import run_validation
 from specromancy_engine._engine.approvals import approved_record, pending_approval
-from specromancy_engine.status import build_status, next_command
+from specromancy_engine.status import build_status
 from tests.engine.contract.compatibility_support import RUN_ID, read_record
 
 
@@ -250,15 +250,15 @@ class SelectionOutcomeTests(unittest.TestCase):
         self.assertIs(build_status(value, None)["pending_approval"], other)
         self.assertIs(pending_approval(value, current), second)
         self.assertIs(approved_record(value, current), approved)
-        self.assertEqual(next_command(value)[1], "approve")
+        self.assertEqual(build_status(value, None)["next_command"][1], "approve")
         value["approvals"] = [approved, other]
         self.assertIsNone(pending_approval(value, current))
-        self.assertEqual(next_command(value), ["specromancy", "run", value["run_id"]])
+        self.assertEqual(build_status(value, None)["next_command"], ["specromancy", "run", value["run_id"]])
         value["approvals"] = [
             dict(approved, kind="action"),
             dict(approved, visit_number=current + 1),
         ]
-        self.assertEqual(next_command(value)[1], "request-approval")
+        self.assertIsNone(build_status(value, None)["next_command"])
 
 
 if __name__ == "__main__":
