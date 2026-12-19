@@ -126,6 +126,35 @@ class ActionApprovalTests(unittest.TestCase):
         self.assertEqual(self.invocations.read_text().splitlines(), ["check"] * 3)
         self.assertEqual(self.events(run_id).count("visit-transitioned"), 1)
 
+    def test_only_a_matching_request_can_resume_a_granted_transition(self):
+        source = self.source.replace(f'["{TRANSITION}"]', '["release", "accept"]')
+        source = source.replace('["done"]', '["done", "defer"]')
+        self.path.write_text(source + '[[phases.transitions]]\noutcome = "defer"\n')
+        run_id = self.cli(8, "init", "--pipeline", "alpha", "Record a result")["action"]["run_id"]
+        self.cli(8, "phase", run_id, "compose")
+        self.store.write_visit_output(run_id, 1, "# Result\nEvidence.\n")
+
+        def request(code, reason="release", details="Ready", outcome="done"):
+            return self.cli(code, "request-approval", run_id, "--reason", reason,
+                            "--details", details, "--outcome", outcome)
+
+        self.allow_check.touch()
+        request(7)
+        self.allow_check.unlink()
+        self.cli(6, "approve", run_id, "compose", "--request", "1")
+        self.allow_check.touch()
+        granted = self.store.load(run_id)
+        events = self.store.read_events(run_id)
+        for change in ({"reason": "accept"}, {"details": "Ready "}, {"outcome": "defer"}):
+            with self.subTest(change=change):
+                result = request(5, **change)
+                self.assertEqual(result["details"]["error_code"], "approval-state-changed")
+                self.assertEqual(self.store.load(run_id), granted)
+                self.assertEqual(self.store.read_events(run_id), events)
+        self.assertEqual(self.invocations.read_text().splitlines(), ["check"] * 2)
+        self.assertEqual(request(0)["status"]["status"], "completed")
+        self.assertEqual(self.store.load(run_id)["approvals"], granted["approvals"])
+
     def test_numbered_replay_decline_and_invalidation(self):
         run_id = self.start()
         def request(details, code):

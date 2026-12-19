@@ -43,6 +43,9 @@
   the saved block (exit code 9) without adding a revision or event.
 - After a transition grant, `status` now points to `run RUN_ID` if advancement
   was interrupted or revalidation failed.
+- While a granted transition awaits advancement, `request-approval` now rejects
+  a different reason, details or outcome with `approval-state-changed` (exit
+  code 5). Use `run RUN_ID` or repeat the exact request to resume the grant.
 - `RunStore.transition_visit` now rejects attempts to advance a visit awaiting
   approval without its matching granted transition record (exit code 5).
 - `run` and `phase` can no longer restart blocked or completed runs.
