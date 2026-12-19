@@ -342,6 +342,11 @@ dictionaries; record annotations neither construct defaults nor validate
 external data. Generation accepts injected clocks and zero-argument or sized
 random sources, and timestamp formatting remains UTC with microseconds and `Z`.
 
+Versions, revisions, sequence numbers, visit numbers and attempt counts must
+be positive integers when present. Booleans cannot select a visit or stand in
+for an integer in either record. The store rejects malformed records before
+committing a change or appending a recovery event.
+
 `run.json` is the validated current snapshot. The store validates and encodes
 the proposed audit event before replacing the snapshot. If validation or encoding fails,
 a consistent run retains its previous manifest and event log. Each successful

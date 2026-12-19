@@ -11,7 +11,7 @@ from .run_errors import RunCorruptionError
 from .run_identity import is_valid_run_id
 from .run_records import (
     EVENT_SCHEMA_VERSION, EVENT_TYPE_PATTERN, RUN_SCHEMA_VERSION,
-    RUN_STATUSES, VISIT_STATUSES,
+    RUN_STATUSES, VISIT_STATUSES, is_positive_integer,
 )
 
 
@@ -34,9 +34,10 @@ def validate_manifest(value: dict[str, Any], run_id: str) -> None:
     }
     if set(value) != required:
         invalid_manifest(run_id, "manifest fields do not match the schema")
-    if value["schema_version"] != RUN_SCHEMA_VERSION:
+    version = value["schema_version"]
+    if not is_positive_integer(version) or version != RUN_SCHEMA_VERSION:
         invalid_manifest(run_id, "unsupported run schema version")
-    if not isinstance(value["revision"], int) or value["revision"] < 1:
+    if not is_positive_integer(value["revision"]):
         invalid_manifest(run_id, "manifest revision must be positive")
     if value["run_id"] != run_id or not is_valid_run_id(value["run_id"]):
         invalid_manifest(run_id, "manifest run ID is invalid")
@@ -54,8 +55,7 @@ def validate_manifest(value: dict[str, Any], run_id: str) -> None:
         invalid_manifest(run_id, "pipeline record is invalid")
     if (
         not isinstance(pipeline["id"], str)
-        or not isinstance(pipeline["version"], int)
-        or pipeline["version"] < 1
+        or not is_positive_integer(pipeline["version"])
         or not isinstance(pipeline["sha256"], str)
         or not SHA256_PATTERN.fullmatch(pipeline["sha256"])
     ):
@@ -77,7 +77,7 @@ def validate_manifest(value: dict[str, Any], run_id: str) -> None:
             invalid_manifest(run_id, "visit attempt is not ordered")
     current = value["current_visit"]
     if current is not None and (
-        not isinstance(current, int) or current < 1 or current > len(value["visits"])
+        not is_positive_integer(current) or current > len(value["visits"])
     ):
         invalid_manifest(run_id, "current visit is invalid")
     if not isinstance(value["approvals"], list) or not all(
@@ -118,9 +118,9 @@ def validate_visit(
         invalid_manifest(run_id, "visit fields do not match the schema")
     if (
         not isinstance(visit["phase_id"], str)
+        or not is_positive_integer(visit["ordinal"])
         or visit["ordinal"] != expected_ordinal
-        or not isinstance(visit["attempt"], int)
-        or visit["attempt"] < 1
+        or not is_positive_integer(visit["attempt"])
         or not isinstance(visit["status"], str)
         or visit["status"] not in VISIT_STATUSES
     ):
@@ -198,12 +198,11 @@ def validate_event(event: dict[str, Any], run_id: str) -> None:
     if set(event) != required:
         raise RunCorruptionError("event fields do not match the schema", run_id=run_id)
     if (
-        event["schema_version"] != EVENT_SCHEMA_VERSION
+        not is_positive_integer(event["schema_version"])
+        or event["schema_version"] != EVENT_SCHEMA_VERSION
         or event["run_id"] != run_id
-        or not isinstance(event["sequence"], int)
-        or event["sequence"] < 1
-        or not isinstance(event["manifest_revision"], int)
-        or event["manifest_revision"] < 1
+        or not is_positive_integer(event["sequence"])
+        or not is_positive_integer(event["manifest_revision"])
         or not isinstance(event["type"], str)
         or not EVENT_TYPE_PATTERN.fullmatch(event["type"])
         or not isinstance(event["payload"], dict)
@@ -212,9 +211,7 @@ def validate_event(event: dict[str, Any], run_id: str) -> None:
     ):
         raise RunCorruptionError("event record is invalid", run_id=run_id)
     visit_number = event["visit_number"]
-    if visit_number is not None and (
-        not isinstance(visit_number, int) or visit_number < 1
-    ):
+    if visit_number is not None and not is_positive_integer(visit_number):
         raise RunCorruptionError("event visit number is invalid", run_id=run_id)
     validate_timestamp(event["timestamp"], run_id)
 

@@ -117,6 +117,11 @@ class EventRecord(TypedDict):
     manifest_hash: str
 
 
+def is_positive_integer(value: object) -> bool:
+    """Require a positive integer without accepting True as 1."""
+    return type(value) is int and value > 0
+
+
 def current_visit(manifest: RunRecord) -> VisitRecord | None:
     """Find the current ordinal, including completed visits; tolerate no match."""
 
@@ -146,9 +151,10 @@ def latest_approval(
 
 
 def visit_by_number(manifest: RunRecord, visit_number: int) -> VisitRecord:
-    for visit in manifest["visits"]:
-        if visit["ordinal"] == visit_number:
-            return visit
+    if is_positive_integer(visit_number):
+        for visit in manifest["visits"]:
+            if visit["ordinal"] == visit_number:
+                return visit
     raise RunStoreError(
         f"visit not found: {visit_number}",
         diagnostic_code="visit-not-found",
@@ -163,7 +169,8 @@ def require_current_visit(
     """Check the run and its current visit together, optionally binding a prior read."""
     visit = current_visit(manifest)
     run_status = "awaiting-agent" if status == "pending" else status
-    if ((revision is not None and manifest["revision"] != revision)
+    if (not is_positive_integer(ordinal)
+            or (revision is not None and manifest["revision"] != revision)
             or manifest["status"] != run_status
             or visit is None or visit["ordinal"] != ordinal or visit["status"] != status):
         raise RunStoreError(

@@ -76,6 +76,12 @@ class RecordValidationTests(unittest.TestCase):
 
     def test_invalid_records_keep_diagnostics(self) -> None:
         cases = [
+            (("schema_version",), True, "unsupported run schema version"),
+            (("revision",), True, "manifest revision must be positive"),
+            (("pipeline", "version"), True, "pipeline provenance is invalid"),
+            (("current_visit",), True, "current visit is invalid"),
+            (("visits", 0, "ordinal"), True, "visit identity or status is invalid"),
+            (("visits", 0, "attempt"), True, "visit identity or status is invalid"),
             (("run_id",), "20261340T999999Z-01020304", "manifest run ID is invalid"),
             (("pipeline", "sha256"), "bad", "pipeline provenance is invalid"),
             (("request", "path"), "../request.md", "persisted path is unsafe"),
@@ -128,6 +134,9 @@ class RecordValidationTests(unittest.TestCase):
             cases.append(value)
         cases.append({**event, "extra": None})
         cases.extend({**event, key: value} for key, value in invalid_fields.items())
+        cases.extend({**event, key: True} for key in (
+            "schema_version", "sequence", "manifest_revision", "visit_number",
+        ))
         for value in cases:
             with self.subTest(value=value), self.assertRaises(run_store.RunCorruptionError) as raised:
                 run_validation.validate_event(value, RUN_ID)

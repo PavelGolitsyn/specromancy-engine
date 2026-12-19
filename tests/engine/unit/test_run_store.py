@@ -125,6 +125,21 @@ class RunStoreTests(unittest.TestCase):
             git_head={"head": "current"},
         )
 
+    def test_boolean_visit_number_cannot_select_first_visit(self) -> None:
+        self.create()
+        pipeline = self.fixture.pipeline
+        visit = self.store.prepare_visit(RUN_ID, pipeline, "compose")
+        with self.assertRaisesRegex(RunStoreError, "visit not found"):
+            self.store.activate_visit(RUN_ID, pipeline, True)
+        self.store.activate_visit(RUN_ID, pipeline, 1)
+        with self.assertRaisesRegex(RunStoreError, "visit not found"):
+            self.store.write_visit_output(RUN_ID, True, "wrong visit")
+        self.assertFalse((self.store.run_directory(RUN_ID) / visit["output"]["path"]).exists())
+        self.store.write_visit_output(RUN_ID, 1, "result")
+        with self.assertRaisesRegex(RunStoreError, "visit changed"):
+            self.store.complete_visit(RUN_ID, True)
+        self.assertEqual(self.store.load(RUN_ID)["status"], "active")
+
     def test_completion_rejects_stale_artifact_evidence(self) -> None:
         self.create()
         visit = self.store.start_visit(RUN_ID, self.fixture.pipeline, "compose")
