@@ -195,9 +195,9 @@ activate the successor. Direct phase and run commands cannot bypass the pause.
 The action packet is the complete handoff from CLI to harness. It contains the
 resolved skill, literal input artifact records, output and template paths,
 mutation policy, completion criteria, validation contract, approval and stop
-codes, configured outcomes, and the exact final validation command. A harness
-may decide how to invoke an agent, but it must not infer or replace those
-fields.
+codes, and configured outcomes. For validation, it supplies a complete command
+or the choices needed to construct one. A harness may decide how to invoke an
+agent, but it must not infer or replace those fields.
 
 The CLI deliberately does not launch Codex, Claude Code, Copilot, OpenCode, or
 Hermes. Launch APIs, trust models, permissions, and interactive behavior differ

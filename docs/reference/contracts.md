@@ -31,9 +31,9 @@ takes precedence over installed metadata; reinstall after a version bump to
 refresh editable-install metadata. Missing installed metadata raises
 `importlib.metadata.PackageNotFoundError` when no producer checkout is available.
 
-Action packets emit `final_validation_command` as an argv starting with
-`["specromancy"]`. Execute it with the installed console script on `PATH`;
-source-export users can put the checkout's `bin/` on `PATH`. Consumer-configured
+Action packet commands and command prefixes start with `"specromancy"`.
+Execute them with the installed console script on `PATH`.
+Source-export users can put the checkout's `bin/` on `PATH`. Consumer-configured
 validation commands execute the argv declared in their pipeline.
 
 ## Installed resources and consumer roots
@@ -149,9 +149,9 @@ package entry point. Generated instructions use `specromancy`; the harness
 process must inherit its environment on `PATH`. Activating a terminal does not
 update an already-running GUI harness. The repository root is found by walking
 upward to a `.git` directory or worktree marker. `--root` supplies an explicit
-root for fixtures and non-Git directories. Status `next_command` argv relies on
-the consumer cwd (or an added `--root`); action `final_validation_command` argv
-already carries the absolute consumer root.
+root for fixtures and non-Git directories. Status commands and prefixes rely on
+the consumer cwd (or an added `--root`). Action commands and prefixes already
+carry the absolute consumer root.
 
 ### Adapter generation
 
@@ -485,28 +485,39 @@ represented by the strings `"inf"`, `"-inf"`, and `"nan"`.
 A phase action includes `action`. An approval request includes `approval` and
 `status`. Paused, read-only, and terminal workflow responses include `status`.
 
-The nested `status` object uses schema version 2. After a stale transition,
-`status`, `run` and `resume` return the same recovery guidance. With the
-original pipeline available and no pending request or grant, an unambiguous
-replacement has a complete `next_command` and null `required_input`. When a
-choice remains, `next_command` is null and `required_input` contains
-`kind` (`transition-approval`), `cause` (`stale-approval`), the one-based
-`previous_request`, a `command_prefix` argv and a `choices` object.
-
-Append each flag in `choices` and one of its listed values to `command_prefix`.
-`--reason` lists only transition reasons and `--outcome` excludes `blocked`.
-When a single transition reason shares a phase with action reasons, the
-command already includes that reason. Pipeline drift suppresses replacement
-guidance until the original graph is restored. In all other states
-`required_input` is null.
-
-An action packet uses schema version 1 and contains stable keys for `run_id`,
+The nested `action` and `status` objects both use schema version 2. An
+action packet contains stable keys for `run_id`,
 `visit_id`, `visit_attempt`, `visit_status`, `phase`, `skill`, `inputs`,
 `output`, `template`, `mutation`, `completion_criteria`, `validation`,
 `action_approval_conditions`, `transition_approval_conditions`, `action_decisions`,
-`stop_conditions`, `outcomes`, and
+`stop_conditions`, `outcomes`, `required_input`, and
 `final_validation_command`. Literal artifact records retain repository- or
 run-relative paths and add `absolute_path` for direct harness use.
+
+### Command guidance
+
+When a decision is needed, `action.final_validation_command` or
+`status.next_command` is null and the corresponding `required_input` object
+supplies `kind`, `cause`, `command_prefix` and `choices`. To complete the argv,
+append each flag in `choices` and one of its listed values to `command_prefix`.
+Otherwise `required_input` is null.
+
+| Decision | `kind` | `cause` | Choices |
+| --- | --- | --- | --- |
+| Branching validation | `validation` | `outcome-required` | `--outcome` |
+| Replacement transition request | `transition-approval` | `stale-approval` | `--reason`, `--outcome`, or both |
+
+Validation choices follow declaration order and exclude `blocked`. A single
+successful outcome yields a complete command without `--outcome`. With no
+successful outcome there is no validation command. A pending visit still
+requires activation before validation.
+
+After a stale transition, `status`, `run` and `resume` give the same replacement
+guidance. A replacement decision includes the one-based `previous_request`.
+Only transition reasons are eligible. If a single transition reason shares
+a phase with action reasons, the command includes that reason. Pipeline
+drift suppresses validation and replacement guidance until the original
+graph is restored.
 
 ## Validation and safety
 

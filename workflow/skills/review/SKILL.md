@@ -29,7 +29,8 @@ Use this procedure only when the user invocation supplies a `RUN_ID`.
    configured verdict: `approved` or `changes-requested`.
 5. If a declared stop condition applies, run `specromancy block RUN_ID`
    with its reason and details, then stop.
-6. Run the packet's final validation command with the chosen configured
-   `--outcome`. Do not infer completion or a repair visit from conversation.
+6. Confirm the verdict is listed in `action.required_input.choices["--outcome"]`.
+   Append `--outcome` and the verdict to `action.required_input.command_prefix`
+   and run the resulting command.
 7. Run `specromancy status RUN_ID --json` and report its recorded status,
    next command, block, or terminal result.

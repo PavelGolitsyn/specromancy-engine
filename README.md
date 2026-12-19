@@ -47,7 +47,8 @@ bin/specromancy adapters generate --check
 ```
 
 `init` returns the run ID and next action. Follow the emitted action packet and
-use its exact output path, skill, mutation policy, and final validation command.
+use its exact output path, skill, mutation policy, and validation instructions.
+For a branching phase, choose a listed `--outcome` using [the CLI guidance][cli].
 Runtime data is written only under ignored `.specromancy/runs/` storage.
 
 The `specromancy-engine` package provides the `specromancy` console

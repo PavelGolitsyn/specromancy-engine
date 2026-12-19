@@ -270,8 +270,11 @@ class EngineTests(unittest.TestCase):
             "stop_conditions",
             "outcomes",
             "final_validation_command",
+            "required_input",
         }
         self.assertEqual(set(first), expected_keys)
+        self.assertEqual(first["schema_version"], 2)
+        self.assertIsNone(first["required_input"])
         self.assertEqual(
             set(first["skill"]), {"path", "sha256", "absolute_path"}
         )

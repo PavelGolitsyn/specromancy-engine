@@ -5,15 +5,16 @@ from __future__ import annotations
 import shlex
 from typing import Any
 
-from ._config.config_models import PhaseConfig, PipelineConfig
+from ._config.config_models import PipelineConfig
 from ._engine.approvals import approved_record
-from ._engine.command_decisions import successful_outcomes
+from ._engine.command_guidance import (
+    NextStep, render_required_input, replacement_request, validation_step,
+)
 from ._engine.provenance import pipeline_matches
 from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
 
 
 STATUS_SCHEMA_VERSION = 2
-NextStep = tuple[list[str] | None, dict[str, Any] | None]
 
 
 def describe_approval(manifest: RunRecord, approval: ApprovalRecord) -> dict[str, Any]:
@@ -87,43 +88,23 @@ def build_status(
     }
 
 
-def _replacement_request(run_id: str, phase: PhaseConfig, previous_request: int) -> NextStep:
-    reasons = phase.transition_approval_conditions
-    outcomes = successful_outcomes(phase)
-    if not reasons or not outcomes:
-        return None, None
-
-    command = ["specromancy", "request-approval", run_id]
-    choices = {}
-    if len(reasons) > 1:
-        choices["--reason"] = list(reasons)
-    elif phase.action_approval_conditions:
-        # The CLI resolves an omitted reason across both approval kinds.
-        command.extend(["--reason", reasons[0]])
-    if len(outcomes) > 1:
-        choices["--outcome"] = outcomes
-    if not choices:
-        return command, None
-    return None, {
-        "kind": "transition-approval",
-        "cause": "stale-approval",
-        "previous_request": previous_request,
-        "command_prefix": command,
-        "choices": choices,
-    }
-
-
 def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep:
     run_id = manifest["run_id"]
+    state = manifest["status"]
+    if state == "paused":
+        return ["specromancy", "resume", run_id], None
+    if state == "blocked":
+        return ["specromancy", "status", run_id], None
     current = current_visit(manifest)
-    if manifest["status"] == "awaiting-agent" and current is not None:
+    if current is None:
+        return None, None
+    if state == "awaiting-agent":
         return ["specromancy", "phase", run_id, current["phase_id"]], None
-    if manifest["status"] == "active" and current is not None:
+    if state == "active":
         if any(record.get("kind") == "action" and record.get("visit_number") == current["ordinal"]
                and record.get("status") in {"approved", "declined"} for record in manifest["approvals"]):
             return ["specromancy", "phase", run_id, current["phase_id"]], None
-        return ["specromancy", "validate", run_id, current["phase_id"]], None
-    if manifest["status"] == "awaiting-approval" and current is not None:
+    elif state == "awaiting-approval":
         pending = latest_approval(
             manifest, "pending", visit_number=current["ordinal"]
         )
@@ -133,33 +114,31 @@ def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep
             ), None
         if approved_record(manifest, current["ordinal"]) is not None:
             return ["specromancy", "run", run_id], None
-        if pipeline is None or not pipeline_matches(pipeline, manifest):
-            return None, None
-        for number in range(len(manifest["approvals"]), 0, -1):
-            record = manifest["approvals"][number - 1]
-            if (record.get("visit_number") == current["ordinal"]
-                    and record.get("kind") == "transition" and record.get("status") == "stale"):
-                return _replacement_request(run_id, pipeline.phase(current["phase_id"]), number)
-    if manifest["status"] == "paused":
-        return ["specromancy", "resume", run_id], None
-    if manifest["status"] == "blocked":
-        return ["specromancy", "status", run_id], None
+    else:
+        return None, None
+
+    # Only the original graph can supply valid reasons and outcomes.
+    if pipeline is None or not pipeline_matches(pipeline, manifest):
+        return None, None
+    phase = next((p for p in pipeline.phases if p.id == current["phase_id"]), None)
+    if phase is None:
+        return None, None
+    if state == "active":
+        return validation_step(run_id, phase)
+    for number in range(len(manifest["approvals"]), 0, -1):
+        record = manifest["approvals"][number - 1]
+        if (record.get("visit_number") == current["ordinal"]
+                and record.get("kind") == "transition" and record.get("status") == "stale"):
+            return replacement_request(run_id, phase, number)
     return None, None
 
 
 def render_next_step(status: dict[str, Any]) -> str:
     if status["next_command"] is not None:
         return "Next: " + shlex.join(status["next_command"])
-    required = status["required_input"]
-    if required is None:
-        return ""
-    lines = [f"Previous approval request #{required['previous_request']} is stale.", "Required choices:"]
-    usage = list(required["command_prefix"])
-    for flag, values in required["choices"].items():
-        lines.append(f"  {flag}  {', '.join(values)}")
-        usage.extend([flag, flag.removeprefix("--").upper()])
-    lines.append("Usage: " + shlex.join(usage))
-    return "\n".join(lines)
+    if status["required_input"] is not None:
+        return render_required_input(status["required_input"])
+    return ""
 
 
 def render_status(status: dict[str, Any]) -> str:
