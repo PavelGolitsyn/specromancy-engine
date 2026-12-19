@@ -77,6 +77,12 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(check["headings"], {"Evidence": 1})
         self.assertEqual(markdown_heading_counts("Title\n=====\n"), {"Title": 1})
 
+    def test_atx_closing_hashes_require_a_space_or_tab(self) -> None:
+        self.assertEqual(markdown_heading_counts("# C#"), {"C#": 1})
+        self.assertEqual(markdown_heading_counts("# C\n## C#\n"), {"C": 1, "C#": 1})
+        self.assertEqual(markdown_heading_counts("# Result ##"), {"Result": 1})
+        self.assertEqual(markdown_heading_counts("## C#\t###  "), {"C#": 1})
+
     def test_shorter_fence_cannot_expose_a_required_heading(self) -> None:
         self.write("````markdown\n```\n# Result\n````\n")
         self.assert_failure("invalid-markdown-headings", ValidatorConfig("markdown", ("Result",)))

@@ -536,6 +536,8 @@ cannot identify as its own worktree produces `git-snapshot-failed`.
 
 Markdown validators count headings outside fenced code blocks. A closing
 fence must use the same marker as the opener and be at least as long.
+In ATX headings, trailing hashes count as closing markers only after a space
+or tab. Both `# C#` and `# C# ##` count as `C#`.
 Each configured heading is required exactly once by default.
 `heading_occurrence = "at-least-once"` relaxes duplicate handling. JSON
 validators may reference a schema file and support only `type`, `required`,

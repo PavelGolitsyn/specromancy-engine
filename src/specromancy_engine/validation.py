@@ -183,9 +183,9 @@ def markdown_heading_counts(content: str) -> dict[str, int]:
             open_fence = fence.group(1)
             index += 1
             continue
-        atx = re.match(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", line)
+        atx = re.match(r"^ {0,3}#{1,6}([ \t].*)$", line)
         if atx:
-            heading = atx.group(1).strip()
+            heading = re.sub(r"[ \t]#+[ \t]*$", "", atx.group(1)).strip()
             counts[heading] = counts.get(heading, 0) + 1
             index += 1
             continue
