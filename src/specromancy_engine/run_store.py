@@ -402,6 +402,15 @@ class RunStore:
                 return copy.deepcopy(manifest)
             if expected_revision is not None:
                 require_visit_revision(manifest, expected_revision, visit_number, expected_status)
+            if approval is not None:
+                approval = approvals.require_transition_grant(manifest, existing, outcome, approval)
+            elif existing["status"] == "awaiting-approval":
+                raise RunStoreError(
+                    "advancing this visit requires a granted transition approval",
+                    diagnostic_code="transition-approval-required",
+                    details={"visit_number": visit_number, "outcome": outcome},
+                    code=ExitCode.ILLEGAL_TRANSITION,
+                )
             output_hash = self._output_hash_locked(
                 directory, manifest, events, existing, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result, approval=approval,

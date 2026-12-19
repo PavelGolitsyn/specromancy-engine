@@ -250,6 +250,20 @@ def _identified(
     return visit, record
 
 
+def require_transition_grant(
+    manifest: RunRecord, visit: VisitRecord, outcome: str, observed: ApprovalRecord,
+) -> ApprovalRecord:
+    """Return the persisted grant for this exact transition under the run lock."""
+
+    bound, record = _identified(manifest, observed)
+    if (bound is not visit or not _eligible(manifest, visit)
+            or record["kind"] != "transition" or observed.get("status") != "approved"
+            or record.get("status") != "approved"
+            or record["outcome"] != outcome):
+        raise conflict(observed)
+    return record
+
+
 def action_decision(
     manifest: RunRecord, observed: ApprovalRecord, request_number: int, *,
     status: str, decided_at: str,

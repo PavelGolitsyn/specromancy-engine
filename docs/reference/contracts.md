@@ -389,6 +389,15 @@ one commit. A reached limit blocks the visit without sealing its output or
 creating a successor. Retrying the same outcome skips the commit when the
 recorded target also matches the graph.
 
+For a visit in `awaiting-approval`, pass the granted transition record as
+`approval`. Under the run lock, the store checks it against the persisted grant
+for the current visit and selected outcome, even when `expected_revision` is
+omitted. A missing grant argument raises `RunStoreError` with
+`transition-approval-required`. A pending, action, or mismatched record raises
+`EngineError` with `approval-state-changed`. Both conflicts return exit code 5
+without committing a revision or event. Use `Engine.run(run_id)` to revalidate
+and resume an interrupted grant.
+
 The low-level `start_visit` method appends an active visit. `complete_visit`
 seals a visit without advancing the run and rejects an already completed visit.
 

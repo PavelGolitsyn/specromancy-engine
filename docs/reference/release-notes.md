@@ -41,6 +41,8 @@
   the saved block (exit code 9) without adding a revision or event.
 - After a transition grant, `status` now points to `run RUN_ID` if advancement
   was interrupted or revalidation failed.
+- `RunStore.transition_visit` now rejects attempts to advance a visit awaiting
+  approval without its matching granted transition record (exit code 5).
 - A shorter run of backticks or tildes inside a Markdown code fence now stays
   inside the block. If a required heading appears only there, `validate` reports
   `invalid-markdown-headings` (exit code 6) and leaves the visit active.

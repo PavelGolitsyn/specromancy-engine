@@ -184,6 +184,29 @@ class EngineOrchestrationContractTests(unittest.TestCase):
         self.assertEqual(granted["approvals"][0]["decided_at"], "2026-10-03T13:00:00.000000Z")
         self.assertEqual(fixture.store.read_events(RUN_ID)[-1]["type"], "approval-granted")
 
+    def test_store_requires_the_grant_for_the_selected_outcome(self) -> None:
+        fixture = CompatibilityFixture(pause=True)
+        self.addCleanup(fixture.close)
+        fixture.restore(read_record("states.json")["approved"])
+        grant = fixture.store.load(RUN_ID)["approvals"][0]
+        before = fixture.snapshot()
+        with self.assertRaises(RunStoreError) as missing:
+            fixture.store.transition_visit(RUN_ID, fixture.pipeline, 1, outcome="z-next")
+        self.assertEqual(missing.exception.diagnostic_code, "transition-approval-required")
+        for outcome, approval in (
+            ("a-stop", grant),
+            ("z-next", dict(grant, status="pending")),
+            ("z-next", dict(grant, details="Different request")),
+        ):
+            with self.subTest(outcome=outcome, approval=approval):
+                with self.assertRaises(EngineError) as conflict:
+                    fixture.store.transition_visit(
+                        RUN_ID, fixture.pipeline, 1, outcome=outcome, approval=approval,
+                    )
+                self.assertEqual(conflict.exception.diagnostic_code, "approval-state-changed")
+        self.assertEqual(fixture.snapshot(), before)
+        self.assertEqual(fixture.engine.run(RUN_ID)["status"]["status"], "paused")
+
     def test_approval_gate_precedence_with_multiple_failures(self) -> None:
         states = read_record("states.json")
         fixture = CompatibilityFixture(pause=True)
