@@ -127,13 +127,15 @@ class ApprovalService:
         phase = self.pipeline.phase(visit["phase_id"])
         reasons = phase.transition_approval_conditions + phase.action_approval_conditions
         chosen_reason = declared_reason(reason, reasons, "approval")
-        pending = pending_approval(manifest, visit["ordinal"])
-        if pending is not None:
-            require_binding(manifest, pending)
-            if pending["reason"] != chosen_reason or pending["details"] != details:
-                raise conflict(pending)
-
         is_action = chosen_reason in phase.action_approval_conditions
+        existing = pending_approval(manifest, visit["ordinal"])
+        if existing is None and not is_action:
+            existing = approved_record(manifest, visit["ordinal"])
+        if existing is not None:
+            require_binding(manifest, existing)
+            if existing["reason"] != chosen_reason or existing["details"] != details:
+                raise conflict(existing)
+
         evidence = ValidationResult([], [], None)
         selected_outcome = output_hash = None
         if is_action:
@@ -143,17 +145,18 @@ class ApprovalService:
                 raise UsageError("an action approval cannot select --outcome")
         else:
             selected_outcome = select_outcome(phase, outcome)
-            if pending:
+            if existing is not None:
+                if existing.get("outcome") != selected_outcome:
+                    raise conflict(existing)
+                if existing["status"] == "approved":
+                    return self.advance_approved(manifest, visit, existing)
                 try:
                     output_hash = self.artifact_hash(manifest, visit)
                 except EngineError as exc:
-                    raise conflict(pending) from exc
-                if selected_outcome != pending["outcome"] or output_hash != pending["artifact_sha256"]:
-                    raise conflict(pending)
+                    raise conflict(existing) from exc
+                if output_hash != existing["artifact_sha256"]:
+                    raise conflict(existing)
             else:
-                approved = approved_record(manifest, visit["ordinal"])
-                if approved is not None:
-                    return self.advance_approved(manifest, visit, approved)
                 evidence = self._perform_validation(manifest, visit, phase)
                 output_hash = evidence.checks[0]["sha256"]
 
@@ -172,8 +175,8 @@ class ApprovalService:
             )
             if not decision.event_type:
                 return decision
-            if pending is not None:
-                raise conflict(pending)
+            if existing is not None:
+                raise conflict(existing)
             if is_action:
                 self.check_action_permission(value, visit, phase)
             elif self.artifact_hash(value, visit) != output_hash:

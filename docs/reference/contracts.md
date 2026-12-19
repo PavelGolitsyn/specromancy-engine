@@ -581,8 +581,12 @@ Transition approval and advancement remain separate durable operations.
 After an interruption, only a granted transition can resume advancement.
 Revalidation failure records evidence and retains the grant. While that grant
 awaits advancement, status reports `specromancy run RUN_ID` as the next
-command. It retries validation before following the approved outcome. A matching
-continuation of a completed transition leaves the successor untouched.
+command. It retries validation before following the approved outcome.
+`request-approval` can also resume the grant if the resolved reason, exact
+details and selected outcome match. A conflicting request returns
+`approval-state-changed` (5) without running validation or changing the grant,
+revision or event log.
+A matching continuation of a completed transition leaves the successor untouched.
 If a loop limit blocked the approved transition, retrying its exact request
 number returns the saved block (exit 9) without adding a revision or event.
 
