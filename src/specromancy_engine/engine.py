@@ -22,7 +22,7 @@ from ._engine.provenance import observe_provenance, pipeline_identity, pipeline_
 from .run_store import RunStore
 from ._runs.run_identity import format_timestamp, utc_now
 from ._runs.run_records import (
-    RunRecord, VisitRecord, current_visit, require_visit_revision,
+    RunRecord, VisitRecord, current_visit, require_current_visit,
 )
 from ._engine.validation_service import ValidationResult, perform_validation
 
@@ -79,6 +79,8 @@ class Engine:
             return responses.paused_response(
                 self.pipeline, manifest, "run is paused; resume it first"
             )
+        if manifest["status"] not in {"awaiting-agent", "active"}:
+            raise illegal_transition("run cannot start a phase in its current state", manifest)
         visit = current_visit(manifest)
         if visit is None or visit["phase_id"] != phase_id:
             expected = visit["phase_id"] if visit is not None else None
@@ -250,9 +252,7 @@ class Engine:
         }
 
         def change(value: RunRecord) -> None:
-            require_visit_revision(value, manifest["revision"], visit["ordinal"], "active")
-            current = current_visit(value)
-            assert current is not None
+            current = require_current_visit(value, visit["ordinal"], "active", revision=manifest["revision"])
             current["status"] = "blocked"
             value["status"] = "blocked"
             value["block_reason"] = block
@@ -305,7 +305,7 @@ class Engine:
             approved = approved_record(manifest, visit["ordinal"])
             if approved is not None:
                 return self._approval_service().advance_approved(manifest, visit, approved)
-        if visit is not None and visit["status"] == "pending":
+        if manifest["status"] == "awaiting-agent" and visit is not None:
             return self.start_phase(run_id, visit["phase_id"])
         return responses.response_for_state(
             self.pipeline, manifest, "run reached a boundary"

@@ -28,7 +28,7 @@ from ._runs.run_errors import RunCorruptionError, RunNotFoundError, RunStoreErro
 from ._runs.run_identity import format_timestamp, generate_run_id, validate_run_id, utc_now
 from ._runs.run_records import (
     EVENT_TYPE_PATTERN, RUN_SCHEMA_VERSION, ApprovalRecord, EventRecord,
-    RunRecord, VisitRecord, require_visit_revision, visit_by_number,
+    RunRecord, VisitRecord, require_current_visit, visit_by_number,
 )
 
 
@@ -193,6 +193,7 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             self._require_pipeline(manifest, pipeline)
+            visit_transitions.require_between_visits(manifest)
             visit = self._new_visit(
                 directory,
                 manifest,
@@ -220,6 +221,7 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             self._require_pipeline(manifest, pipeline)
+            visit_transitions.require_between_visits(manifest)
             visit = self._new_visit(
                 directory,
                 manifest,
@@ -288,7 +290,7 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             if expected_revision is not None:
-                require_visit_revision(manifest, expected_revision, visit_number, expected_status)
+                require_current_visit(manifest, visit_number, expected_status, revision=expected_revision)
             decision = visit_transitions.failed_validation(
                 manifest, visit_number, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result,
@@ -357,8 +359,7 @@ class RunStore:
 
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
-            visit_transitions.require_incomplete(manifest, visit_number)
-            existing = visit_by_number(manifest, visit_number)
+            existing = require_current_visit(manifest, visit_number, "active")
             output_hash = self._output_hash_locked(
                 directory, manifest, events, existing, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result,
@@ -400,8 +401,11 @@ class RunStore:
             transition = visit_transitions.resolve_transition(pipeline, existing, outcome)
             if transition is None:
                 return copy.deepcopy(manifest)
-            if expected_revision is not None:
-                require_visit_revision(manifest, expected_revision, visit_number, expected_status)
+            require_current_visit(
+                manifest, visit_number,
+                expected_status if expected_revision is not None else existing["status"],
+                revision=expected_revision,
+            )
             if approval is not None:
                 approval = approvals.require_transition_grant(manifest, existing, outcome, approval)
             elif existing["status"] == "awaiting-approval":
@@ -477,6 +481,12 @@ class RunStore:
 
         updated = decision.manifest
         if decision.event_type is not None:
+            if previous["status"] in {"completed", "blocked"} and updated.get("status") != previous["status"]:
+                raise RunStoreError(
+                    "a terminal run cannot change status",
+                    diagnostic_code="illegal-run-status", code=ExitCode.ILLEGAL_TRANSITION,
+                    details={"status": previous["status"]},
+                )
             self._persistence.advance_revision(updated, previous["revision"])
             self._persistence.commit_locked(
                 directory, updated, events, decision.event_type,
@@ -501,19 +511,14 @@ class RunStore:
         with self._persistence.locked(directory, run_id) as (manifest, events):
             updated = copy.deepcopy(manifest)
             mutator(updated)
-            self._persistence.advance_revision(updated, manifest["revision"])
-            self._persistence.commit_locked(
-                directory,
-                updated,
-                events,
-                event_type,
-                visit_number,
-                dict(payload or {}),
+            return self._apply_decision_locked(
+                directory, manifest, events,
+                visit_transitions.Decision(updated, event_type, visit_number, dict(payload or {})),
             )
-            return copy.deepcopy(updated)
 
     def block(self, run_id: str, reason: Any) -> RunRecord:
         def change(manifest: RunRecord) -> None:
+            visit_transitions.require_between_visits(manifest)
             manifest["status"] = "blocked"
             manifest["block_reason"] = reason
 
@@ -523,6 +528,7 @@ class RunStore:
 
     def complete(self, run_id: str, result: Any) -> RunRecord:
         def change(manifest: RunRecord) -> None:
+            visit_transitions.require_between_visits(manifest)
             manifest["status"] = "completed"
             manifest["terminal_result"] = result
 

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from specromancy_engine.cli import main
 from specromancy_engine.exit_codes import ExitCode
+from specromancy_engine.run_store import RunStore, RunStoreError
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -108,6 +109,27 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(json.loads(completed.stdout)["status"]["status"], "completed")
         resumed = self.command("resume", run_id)
         self.assertEqual(resumed.returncode, ExitCode.SUCCESS)
+
+    def test_terminal_status_takes_precedence_over_a_pending_visit(self) -> None:
+        store = RunStore(self.root)
+        for status, code in (("completed", ExitCode.SUCCESS), ("blocked", ExitCode.RUN_BLOCKED)):
+            with self.subTest(status=status):
+                run_id = json.loads(self.command("init", "terminal").stdout)["action"]["run_id"]
+                # Reproduce a run-level result recorded without closing the visit.
+                store.mutate(run_id, "test-result", lambda m: m.update(status=status))
+                directory = store.run_directory(run_id)
+                files = [directory / name for name in ("run.json", "events.jsonl")]
+                before = [path.read_bytes() for path in files]
+                for command in ("run", "resume"):
+                    result = self.command(command, run_id)
+                    self.assertEqual(result.returncode, code)
+                    self.assertEqual(json.loads(result.stdout)["status"]["status"], status)
+                for command in (("phase", run_id, "compose"), ("compose", run_id)):
+                    self.assertEqual(self.command(*command).returncode, ExitCode.ILLEGAL_TRANSITION)
+                with self.assertRaises(RunStoreError) as raised:
+                    store.mutate(run_id, "restart", lambda m: m.update(status="awaiting-agent"))
+                self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+                self.assertEqual([path.read_bytes() for path in files], before)
 
     def test_validate_rejects_linked_command_logs_before_writing_either_stream(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")

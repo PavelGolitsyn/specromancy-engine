@@ -14,7 +14,8 @@ from .._config.config_models import PipelineConfig, TransitionConfig
 from ..exit_codes import ExitCode
 from .run_errors import RunCorruptionError, RunStoreError
 from .run_records import (
-    InputArtifactRecord, RunRecord, SealedArtifactRecord, VisitRecord, visit_by_number,
+    InputArtifactRecord, RunRecord, SealedArtifactRecord, VisitRecord,
+    current_visit, require_current_visit, visit_by_number,
 )
 
 
@@ -119,6 +120,20 @@ def new_visit(
     })
 
 
+def require_between_visits(manifest: RunRecord) -> None:
+    """Only creation and low-level visit completion leave the run between visits."""
+    if manifest["status"] == "awaiting-agent" and not manifest["visits"]:
+        return
+    visit = current_visit(manifest)
+    if manifest["status"] == "active" and visit is not None and visit["status"] == "completed":
+        return
+    raise RunStoreError(
+        "operation requires a new run or a completed visit on an active run",
+        diagnostic_code="illegal-run-status", code=ExitCode.ILLEGAL_TRANSITION,
+        details={"status": manifest["status"], "visit_number": manifest["current_visit"]},
+    )
+
+
 def append_visit(manifest: RunRecord, visit: VisitRecord) -> Decision:
     updated = copy.deepcopy(manifest)
     updated["status"] = "active" if visit["status"] == "active" else "awaiting-agent"
@@ -143,9 +158,7 @@ def activation_needed(manifest: RunRecord, visit_number: int) -> bool:
             code=ExitCode.RUN_PAUSED,
         )
     existing = visit_by_number(manifest, visit_number)
-    if existing["status"] == "active":
-        return False
-    if existing["status"] != "pending":
+    if existing["status"] not in {"pending", "active"}:
         raise RunStoreError(
             f"visit {visit_number} cannot be activated from {existing['status']}",
             diagnostic_code="illegal-visit-status",
@@ -153,7 +166,8 @@ def activation_needed(manifest: RunRecord, visit_number: int) -> bool:
                      "expected": "pending"},
             code=ExitCode.ILLEGAL_TRANSITION,
         )
-    return True
+    require_current_visit(manifest, visit_number, existing["status"])
+    return existing["status"] == "pending"
 
 
 def activate_visit(
