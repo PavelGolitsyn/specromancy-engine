@@ -263,6 +263,25 @@ class ActionApprovalTests(unittest.TestCase):
                     self.assertEqual(manifest["status"], "active" if first == "action granted" else "awaiting-approval")
                     self.assertEqual(manifest["visits"][0]["validation_checks"], [])
 
+    def test_store_cannot_advance_past_a_pending_request(self):
+        for reason in (ACTION, TRANSITION):
+            with self.subTest(reason=reason):
+                run_id = self.start()
+                self.allow_check.touch()
+                self.store.write_visit_output(run_id, 1, "# Result\nEvidence.\n")
+                self.engine.request_approval(run_id, reason=reason, details="Change scope")
+                pending = self.store.load(run_id)["approvals"][0]
+                directory = self.store.run_directory(run_id)
+                files = [directory / name for name in ("run.json", "events.jsonl")]
+                before = [path.read_bytes() for path in files]
+                for approval in (None, pending, dict(pending, status="approved")):
+                    with self.assertRaises(SpecromancyError) as raised:
+                        self.store.transition_visit(
+                            run_id, self.pipeline, 1, outcome="done", approval=approval,
+                        )
+                    self.assertEqual(raised.exception.code, 5)
+                    self.assertEqual([path.read_bytes() for path in files], before)
+
     def test_transition_seals_only_the_approved_output(self):
         run_id = self.start()
         self.store.write_visit_output(run_id, 1, "# Result\nOriginal.\n")
