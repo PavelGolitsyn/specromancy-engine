@@ -293,6 +293,25 @@ class SafetyContractTests(unittest.TestCase):
         finally:
             repo.close()
 
+    def test_validation_commands_preserve_repeated_arguments_in_order(self) -> None:
+        args = ["--include", "src", "--include", "tests", "src"]
+        argv = [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))", *args]
+        command = json.dumps(argv)
+        for extra in (f"commands = [{command}]", f"[[phases.commands]]\nargv = {command}"):
+            with self.subTest(extra=extra):
+                fixture = SafetyFixture(phase("inspect", extra=extra))
+                self.addCleanup(fixture.close)
+                action = fixture.engine.initialize("check arguments")["action"]
+                self.assertEqual(action["validation"]["commands"][0]["argv"], argv)
+                run_id = action["run_id"]
+                fixture.engine.start_phase(run_id, "inspect")
+                fixture.output(run_id)
+                fixture.engine.validate(run_id)
+                result = fixture.store.load(run_id)["visits"][0]["command_results"][0]
+                self.assertEqual(result["arguments"], argv[1:])
+                stdout = fixture.store.run_directory(run_id) / result["stdout_path"]
+                self.assertEqual(json.loads(stdout.read_text()), args)
+
     def test_command_timeout_missing_executable_and_optional_continuation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

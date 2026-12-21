@@ -122,6 +122,7 @@ class FieldContext:
         *,
         phase: str | None = None,
         allow_empty: bool = True,
+        allow_duplicates: bool = False,
         identifiers: bool = False,
     ) -> tuple[str, ...]:
         if not isinstance(value, list):
@@ -149,7 +150,7 @@ class FieldContext:
                 value=[],
                 remediation="add at least one entry",
             )
-        if len(set(parsed)) != len(parsed):
+        if not allow_duplicates and len(set(parsed)) != len(parsed):
             self.fail(
                 "duplicate-value",
                 f"{field} contains duplicate values",

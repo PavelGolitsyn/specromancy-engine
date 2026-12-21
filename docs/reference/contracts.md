@@ -34,7 +34,8 @@ refresh editable-install metadata. Missing installed metadata raises
 Action packet commands and command prefixes start with `"specromancy"`.
 Execute them with the installed console script on `PATH`.
 Source-export users can put the checkout's `bin/` on `PATH`. Consumer-configured
-validation commands execute the argv declared in their pipeline.
+validation commands execute the argv declared in their pipeline. Both argument
+arrays and command tables preserve argument order and repeated values.
 
 ## Installed resources and consumer roots
 
