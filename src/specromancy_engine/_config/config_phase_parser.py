@@ -314,7 +314,8 @@ def parse_commands(
             command_raw, {"argv", "timeout_seconds", "required"}, phase=phase_id
         )
         argv = context.string_list(
-            command_raw.get("argv"), "commands.argv", phase=phase_id, allow_empty=False
+            command_raw.get("argv"), "commands.argv", phase=phase_id,
+            allow_empty=False, allow_duplicates=True,
         )
         timeout_raw = command_raw.get("timeout_seconds", 300)
         if (

@@ -13,6 +13,8 @@
 - Each validation attempt now writes separate command logs. Use the recorded
   `stdout_path` and `stderr_path` instead of constructing filenames from the
   visit and command numbers.
+- Validation commands now accept repeated arguments such as `-k config -k cli`
+  and pass them to the executable in the declared order.
 - For phases with multiple successful outcomes, action packets and `status`
   now list the valid `--outcome` choices and show how to complete the
   `validate` command. The choices exclude `blocked`.

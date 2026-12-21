@@ -292,6 +292,10 @@ class ConfigTests(unittest.TestCase):
         pipeline = load_pipeline(self.fixture.write(graph))
         self.assertEqual(pipeline.phase("compose").stop_conditions, ())
 
+    def test_duplicate_inputs_are_rejected(self) -> None:
+        phase = PHASE.replace('inputs = ["request"]', 'inputs = ["request", "request"]')
+        self.assert_error(document(phase), "duplicate-value")
+
     def test_duplicate_outcome_is_rejected(self) -> None:
         phase = PHASE + '\n[[phases.transitions]]\noutcome = "done"\n'
         self.assert_error(document(phase), "duplicate-outcome")
