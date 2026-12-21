@@ -243,6 +243,10 @@ They run in order from the repository root. A required failure prevents phase
 completion. Use explicit executables and arguments; shell operators, pipes, and
 redirections are not interpreted.
 
+The executable name and arguments must be free of NUL characters.
+`timeout_seconds` defaults to 300 and accepts positive numbers up to 2,147,483
+seconds. The loader checks these limits even for optional commands.
+
 ## Regeneration and active runs
 
 After changing `workflow/adapters.toml`, `workflow/instructions.md`, a canonical skill, the registry, a pipeline or its

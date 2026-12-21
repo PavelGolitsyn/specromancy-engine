@@ -368,13 +368,21 @@ class ConfigTests(unittest.TestCase):
         phase = PHASE.replace('mutation = "read-only"', 'mutation = "sometimes"')
         self.assert_error(document(phase), "invalid-mutation-policy")
 
-    def test_non_finite_command_timeout_is_rejected(self) -> None:
-        phase = PHASE.replace(
-            "[[phases.transitions]]",
-            '[[phases.commands]]\nargv = ["check"]\n'
-            "timeout_seconds = nan\n\n[[phases.transitions]]",
-        )
-        self.assert_error(document(phase), "invalid-command-timeout")
+    def test_command_timeout_bounds_match_published_schema(self) -> None:
+        schema = files("specromancy_engine").joinpath("schemas", "pipeline.schema.json")
+        command = json.loads(schema.read_text(encoding="utf-8"))["$defs"]["command"]
+        maximum = command["oneOf"][1]["properties"]["timeout_seconds"]["maximum"]
+
+        def graph(timeout: str) -> str:
+            commands = f'commands = [{{argv = ["check"], timeout_seconds = {timeout}}}]'
+            return document(PHASE.replace("max_visits = 1", commands))
+
+        for value in (0.25, maximum):
+            pipeline = load_pipeline(self.fixture.write(graph(str(value))))
+            self.assertEqual(pipeline.phase("compose").commands[0].timeout_seconds, value)
+        for value in ("0", "nan", "true", str(maximum + 1), str(10**400)):
+            with self.subTest(value=value):
+                self.assert_error(graph(value), "invalid-command-timeout")
 
     def test_allowlist_policy_requires_patterns(self) -> None:
         phase = PHASE.replace('mutation = "read-only"', 'mutation = "allowlist"')

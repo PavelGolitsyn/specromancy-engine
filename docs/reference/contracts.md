@@ -36,6 +36,9 @@ Execute them with the installed console script on `PATH`.
 Source-export users can put the checkout's `bin/` on `PATH`. Consumer-configured
 validation commands execute the argv declared in their pipeline. Both argument
 arrays and command tables preserve argument order and repeated values.
+The loader rejects NUL characters in any `argv` entry (`invalid-command-argument`)
+and requires `0 < timeout_seconds <= 2147483` (`invalid-command-timeout`).
+Both errors cause `init` to exit 3 before creating a run.
 
 ## Installed resources and consumer roots
 
