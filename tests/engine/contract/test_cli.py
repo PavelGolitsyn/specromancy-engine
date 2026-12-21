@@ -213,6 +213,25 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual(details["field"], field)
                 self.assertFalse((self.root / ".specromancy/runs").exists())
 
+    def test_unusable_commands_are_rejected_before_run_creation(self) -> None:
+        graph = self.pipeline.read_text(encoding="utf-8")
+        for command, field, code in (
+            (r'["check", "a\u0000b"]', "commands.argv", "invalid-command-argument"),
+            (r'{argv=["ch\u0000eck"], required=false}', "commands.argv", "invalid-command-argument"),
+            ('{argv=["check"], timeout_seconds=1e30}', "commands.timeout_seconds", "invalid-command-timeout"),
+        ):
+            with self.subTest(command=command):
+                self.pipeline.write_text(
+                    graph.replace("max_visits = 1", f"commands = [{command}]"), encoding="utf-8"
+                )
+                result = self.command("init", "Invalid command")
+                self.assertEqual(result.returncode, ExitCode.INVALID_PIPELINE)
+                details = json.loads(result.stderr)["details"]
+                self.assertEqual(details["error_code"], code)
+                self.assertEqual(details["phase"], "compose")
+                self.assertEqual(details["field"], field)
+                self.assertFalse((self.root / ".specromancy/runs").exists())
+
     def test_nonfinite_timeout_has_a_strict_json_diagnostic(self) -> None:
         graph = self.pipeline.read_text(encoding="utf-8")
         for value in ("inf", "-inf", "nan"):

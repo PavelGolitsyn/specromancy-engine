@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import string
 from collections.abc import Mapping
 from pathlib import Path
@@ -18,6 +17,8 @@ from ..schema_validation import SchemaDefinitionError, load_json_schema
 
 MUTATION_POLICIES = frozenset({"read-only", "repository-write", "allowlist"})
 VALIDATOR_TYPES = frozenset({"markdown", "json", "file"})
+# Subprocess pipe polling can use a signed 32-bit millisecond timeout.
+MAX_COMMAND_TIMEOUT_SECONDS = (2**31 - 1) // 1000
 
 
 def parse_phase(context: FieldContext, value: Any, artifact_pattern: str) -> PhaseConfig:
@@ -317,20 +318,27 @@ def parse_commands(
             command_raw.get("argv"), "commands.argv", phase=phase_id,
             allow_empty=False, allow_duplicates=True,
         )
+        if any("\x00" in arg for arg in argv):
+            context.fail(
+                "invalid-command-argument",
+                "commands.argv must not contain NUL characters",
+                phase=phase_id,
+                field="commands.argv",
+                remediation="remove NUL characters from the executable name and arguments",
+            )
         timeout_raw = command_raw.get("timeout_seconds", 300)
         if (
             not isinstance(timeout_raw, (int, float))
             or isinstance(timeout_raw, bool)
-            or not math.isfinite(timeout_raw)
-            or timeout_raw <= 0
+            or not 0 < timeout_raw <= MAX_COMMAND_TIMEOUT_SECONDS
         ):
             context.fail(
                 "invalid-command-timeout",
-                "command timeout_seconds must be positive",
+                f"command timeout_seconds must be positive and at most {MAX_COMMAND_TIMEOUT_SECONDS}",
                 phase=phase_id,
                 field="commands.timeout_seconds",
                 value=timeout_raw,
-                remediation="set a positive timeout in seconds",
+                remediation="set a timeout within this range or omit it to use the default",
             )
         required = command_raw.get("required", True)
         if not isinstance(required, bool):
