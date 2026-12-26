@@ -147,7 +147,8 @@ class SafetyContractTests(unittest.TestCase):
                 after = fixture.store.load(run_id)
                 recorded = fixture.store.read_events(run_id)
                 if operation == "approve":
-                    self.assertEqual(after["visits"], before["visits"])
+                    self.assertEqual(after["visits"][:-1], before["visits"][:-1])
+                    self.assertEqual(after["visits"][-1], dict(before["visits"][-1], status="active"))
                     self.assertEqual(after["approvals"][0]["status"], "stale")
                     self.assertEqual(recorded[-1]["type"], "approval-invalidated")
                     self.assertEqual(recorded[-1]["payload"], {"mismatches": ["pipeline"]})
@@ -508,7 +509,7 @@ class SafetyContractTests(unittest.TestCase):
                 fixture.engine.approve(run_id, "publish")
             self.assertEqual(raised.exception.diagnostic_code, "stale-approval")
             manifest = fixture.store.load(run_id)
-            self.assertEqual(manifest["status"], "awaiting-approval")
+            self.assertEqual(manifest["status"], "active")
             self.assertEqual(manifest["approvals"][0]["status"], "stale")
         finally:
             fixture.close()

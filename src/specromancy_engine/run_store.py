@@ -386,6 +386,7 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             existing = require_current_visit(manifest, visit_number, "active")
+            approvals.require_direct_transition(manifest, existing, outcome)
             output_hash = self._output_hash_locked(
                 directory, manifest, events, existing, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result,
@@ -434,13 +435,8 @@ class RunStore:
             )
             if approval is not None:
                 approval = approvals.require_transition_grant(manifest, existing, outcome, approval)
-            elif existing["status"] == "awaiting-approval":
-                raise RunStoreError(
-                    "advancing this visit requires a granted transition approval",
-                    diagnostic_code="transition-approval-required",
-                    details={"visit_number": visit_number, "outcome": outcome},
-                    code=ExitCode.ILLEGAL_TRANSITION,
-                )
+            else:
+                approvals.require_direct_transition(manifest, existing, outcome)
             output_hash = self._output_hash_locked(
                 directory, manifest, events, existing, validation_checks=validation_checks,
                 command_results=command_results, mutation_result=mutation_result, approval=approval,
