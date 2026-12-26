@@ -594,9 +594,10 @@ the visit remains retriable.
 Finish generating or formatting the output before validation. The artifact
 check hashes the same bytes it inspects. Before sealing, the store compares
 the current output hash under the run lock with the passing check's hash.
+The same comparison applies before recording a new transition request.
 Changed, missing, or unreadable output fails with
 `output-changed-during-validation` (6), leaving the visit unsealed and creating
-no successor. A mismatch with a transition approval still takes precedence
+no request or successor. A mismatch with a transition approval still takes precedence
 and invalidates the approval. Low-level completion enforces the same comparison
 when supplied with a passing artifact check for the output.
 
@@ -639,8 +640,15 @@ conflicts. Replays and conflicts leave the revision and event log intact.
 
 Transition approval and advancement remain separate durable operations.
 After an interruption, only a granted transition can resume advancement.
-Revalidation failure records evidence and retains the grant. While that grant
-awaits advancement, `status` and `resume` return status (0) with
+If revalidation fails, the store rechecks the grant under the run lock.
+An output or pipeline hash mismatch takes precedence over the validation error.
+One `approval-invalidated` event records the mismatches and the validation
+`error_code`. The same revision saves the attempt's evidence on the visit.
+Restoring the original bytes still requires fresh approval.
+
+If the binding still matches, the failure records a `validation-failed` event
+and retains the grant. While it awaits advancement, `status` and `resume`
+return status (0) with
 `specromancy run RUN_ID` as the next command. It retries validation before
 following the approved outcome.
 `request-approval` can also resume the grant if the resolved reason, exact

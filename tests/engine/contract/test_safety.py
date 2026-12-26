@@ -184,6 +184,75 @@ class SafetyContractTests(unittest.TestCase):
         fixture.engine.validate(run_id)
         self.assertEqual(fixture.store.load(run_id)["visits"][-1]["phase_id"], "publish")
 
+    def test_failed_revalidation_invalidates_changed_grant_with_evidence(self) -> None:
+        change_graph = (
+            "p = Path('workflow/pipelines/safety.toml'); "
+            "p.write_text(p.read_text().replace('version = 1', 'version = 2'))"
+        )
+        for edit, mismatches in (
+            ("output.write_text('changed')", ["artifact"]),
+            ("output.unlink()", ["artifact"]),
+            (change_graph, ["pipeline"]),
+            (f"output.unlink(); {change_graph}", ["artifact", "pipeline"]),
+        ):
+            with self.subTest(edit=edit):
+                fixture, run_id = self._workflow_edit(
+                    "output, = Path('.specromancy/runs').glob('*/artifacts/002-inspect.md'); "
+                    f"{edit}; raise SystemExit(3)"
+                )
+                graph = fixture.pipeline_path.read_bytes()
+                fixture.engine.request_approval(run_id, reason="accept")
+                before = fixture.store.load(run_id)
+                marker = fixture.root / ".specromancy/edit"
+                marker.touch()
+                with self.assertRaises(EngineError) as raised:
+                    fixture.engine.approve(run_id, "inspect")
+                self.assertEqual(raised.exception.code, ExitCode.APPROVAL_REQUIRED)
+                self.assertEqual(raised.exception.diagnostic_code, "stale-approval")
+                self.assertEqual(raised.exception.details["mismatches"], mismatches)
+                after = fixture.store.load(run_id)
+                self.assertEqual(after["revision"], before["revision"] + 2)
+                self.assertEqual(after["approvals"][0]["status"], "stale")
+                visit = after["visits"][-1]
+                self.assertEqual(visit["status"], "active")
+                self.assertIsNone(visit["output"]["sha256"])
+                self.assertEqual(visit["command_results"][0]["exit_code"], 3)
+                self.assertEqual(visit["mutation_baseline"], before["visits"][-1]["mutation_baseline"])
+                events = fixture.store.read_events(run_id)
+                self.assertEqual([e["type"] for e in events[-2:]], [
+                    "approval-granted", "approval-invalidated",
+                ])
+                self.assertEqual(events[-1]["payload"], {
+                    "mismatches": mismatches, "error_code": "validation-command-failed",
+                })
+
+                marker.unlink()
+                fixture.pipeline_path.write_bytes(graph)
+                fixture.output(run_id)
+                restarted = Engine(fixture.pipeline, RunStore(fixture.root))
+                self.assertEqual(restarted.run(run_id)["code"], ExitCode.AGENT_ACTION_REQUIRED)
+                restarted.request_approval(run_id, reason="accept")
+                restarted.approve(run_id, "inspect")
+                self.assertEqual(fixture.store.load(run_id)["visits"][-1]["phase_id"], "publish")
+
+    def test_output_change_during_request_records_failed_validation(self) -> None:
+        fixture, run_id = self._workflow_edit(
+            "output, = Path('.specromancy/runs').glob('*/artifacts/002-inspect.md'); "
+            "output.write_text('changed')"
+        )
+        before = fixture.store.load(run_id)
+        (fixture.root / ".specromancy/edit").touch()
+        with self.assertRaises(SpecromancyError) as raised:
+            fixture.engine.request_approval(run_id, reason="accept")
+        self.assertEqual(raised.exception.code, ExitCode.VALIDATION_FAILED)
+        self.assertEqual(raised.exception.diagnostic_code, "output-changed-during-validation")
+        after = fixture.store.load(run_id)
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertEqual(after["approvals"], [])
+        self.assertEqual(after["status"], "active")
+        self.assertEqual(after["visits"][-1]["command_results"][0]["status"], "passed")
+        self.assertEqual(fixture.store.read_events(run_id)[-1]["type"], "validation-failed")
+
     def test_invalid_graph_cannot_hide_a_changed_approved_output(self) -> None:
         fixture, run_id = self._workflow_edit(
             "Path('workflow/pipelines/safety.toml').write_text('invalid'); "

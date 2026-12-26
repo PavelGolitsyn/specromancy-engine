@@ -181,8 +181,6 @@ class ApprovalService:
                 raise conflict(existing)
             if is_action:
                 self.check_action_permission(value, visit, phase)
-            elif self.artifact_hash(value, visit) != output_hash:
-                raise conflict(approval)
             return decision
 
         decision = self.store.decide_approval(run_id, request)
