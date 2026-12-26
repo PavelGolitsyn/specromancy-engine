@@ -14,13 +14,7 @@ from .exit_codes import ExitCode
 from .hashing import normalize_relative_path, resolve_relative_path, sha256_bytes, sha256_file
 
 
-_RESERVED_PATHS = (
-    PurePosixPath(".lock"),
-    PurePosixPath("run.json"),
-    PurePosixPath("events.jsonl"),
-    PurePosixPath("commands"),
-    PurePosixPath("artifacts/000-request.md"),
-)
+_RESERVED_PATHS = (".lock", "run.json", "events.jsonl", "commands", "artifacts/000-request.md")
 
 
 class ArtifactError(SpecromancyError):
@@ -45,12 +39,34 @@ class ArtifactError(SpecromancyError):
         self.diagnostic_code = diagnostic_code
 
 
-def check_output_path(path: str) -> None:
-    """Keep normalized visit outputs disjoint from engine storage on all platforms."""
+def paths_overlap(first: str, second: str) -> bool:
+    """Two files cannot occupy the same path or be parents of one another."""
 
-    candidate = PurePosixPath(path.casefold())
+    left = PurePosixPath(first.casefold())
+    right = PurePosixPath(second.casefold())
+    return left.is_relative_to(right) or right.is_relative_to(left)
+
+
+def check_output_path(path: str, repository_root: Path) -> None:
+    """Check a normalized visit output against filesystem and run storage limits."""
+
+    if "\0" in path or any(len(part.encode("utf-8")) > 255 for part in path.split("/")):
+        raise ArtifactError(
+            "output path components must be NUL-free and at most 255 UTF-8 bytes",
+            diagnostic_code="invalid-output-path",
+            details={"path": path},
+        )
+    # Run IDs have fixed width, so the absolute byte count is known before init.
+    destination = repository_root / ".specromancy/runs/YYYYMMDDTHHMMSSZ-xxxxxxxx" / path
+    limit = os.pathconf(repository_root, "PC_PATH_MAX")
+    if limit != -1 and len(os.fsencode(destination)) >= limit:
+        raise ArtifactError(
+            f"absolute visit output path exceeds {limit - 1} bytes including the run directory",
+            diagnostic_code="invalid-output-path",
+            details={"path": path},
+        )
     for reserved in _RESERVED_PATHS:
-        if candidate.is_relative_to(reserved) or reserved.is_relative_to(candidate):
+        if paths_overlap(path, reserved):
             raise ArtifactError(
                 f"visit output {path!r} conflicts with reserved run path {reserved!r}",
                 diagnostic_code="artifact-path-collision",
@@ -83,7 +99,7 @@ def render_output_path(
             diagnostic_code="invalid-output-path",
             details={"phase": phase.id, "visit_number": visit_number},
         ) from exc
-    check_output_path(path)
+    check_output_path(path, pipeline.repository_root)
     return path
 
 
@@ -247,9 +263,8 @@ def write_artifact_atomic(
     target = checked_write_path(run_directory, path, replace=replace)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload = content.encode("utf-8") if isinstance(content, str) else content
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
-    )
+    # A deep output directory may fit the target but not a temporary filename.
+    descriptor, temporary_name = tempfile.mkstemp(dir=run_directory, prefix=".artifact-", suffix=".tmp")
     temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "wb") as stream:

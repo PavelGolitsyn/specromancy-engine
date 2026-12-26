@@ -21,7 +21,7 @@ VALIDATOR_TYPES = frozenset({"markdown", "json", "file"})
 MAX_COMMAND_TIMEOUT_SECONDS = (2**31 - 1) // 1000
 
 
-def parse_phase(context: FieldContext, value: Any, artifact_pattern: str) -> PhaseConfig:
+def parse_phase(context: FieldContext, value: Any) -> PhaseConfig:
     raw = context.require_mapping(value, "phases")
     phase_id = context.require_identifier(raw.get("id"), "id")
     allowed = {
@@ -63,20 +63,6 @@ def parse_phase(context: FieldContext, value: Any, artifact_pattern: str) -> Pha
     output_name = context.require_string(
         raw.get("output_name"), "output_name", phase=phase_id
     )
-    rendered_name = _validate_output_pattern(
-        output_name, "output_name", context.fail, phase=phase_id
-    )
-    output_path = _validate_output_pattern(
-        artifact_pattern, "artifact_pattern", context.fail, phase=phase_id, output_name=rendered_name
-    )
-    try:
-        check_output_path(output_path)
-    except ArtifactError as exc:
-        context.fail(
-            "unsafe-output-path", exc.message, phase=phase_id,
-            field="artifact_pattern", value=artifact_pattern,
-            remediation="choose an output path such as artifacts/{visit:03}-{phase}.md",
-        )
     output_template_raw = raw.get("output_template")
     output_template: str | None = None
     output_template_path: Path | None = None
@@ -390,6 +376,27 @@ def parse_transition(context: FieldContext, value: Any, phase_id: str) -> Transi
     return TransitionConfig(outcome, target, max_traversals, pause)
 
 
+def fixed_output_path(context: FieldContext, phase: PhaseConfig, pattern: str) -> str | None:
+    """Validate the sample rendering and return the path if independent of the visit."""
+
+    name, numbered = _validate_output_pattern(
+        phase.output_name, "output_name", context.fail, phase=phase.id,
+    )
+    path, varies = _validate_output_pattern(
+        pattern, "artifact_pattern", context.fail, phase=phase.id,
+        output_name=name, numbered_name=numbered,
+    )
+    try:
+        check_output_path(path, context.repository_root)
+    except ArtifactError as exc:
+        context.fail(
+            "unsafe-output-path", exc.message, phase=phase.id,
+            field="artifact_pattern", value=pattern,
+            remediation="choose an output path such as artifacts/{visit:03}-{phase}.md",
+        )
+    return None if varies else path
+
+
 def _validate_output_pattern(
     pattern: str,
     field: str,
@@ -397,15 +404,19 @@ def _validate_output_pattern(
     *,
     phase: str,
     output_name: str = "output.md",
-) -> str:
+    numbered_name: bool = False,
+) -> tuple[str, bool]:
     allowed_fields = {"visit", "phase", "output_name"}
+    varies = False
     try:
         parsed = tuple(string.Formatter().parse(pattern))
-        for _, name, _, conversion in parsed:
+        for _, name, spec, conversion in parsed:
             if name is not None and name not in allowed_fields:
                 raise ValueError(f"unknown placeholder {name!r}")
             if conversion:
                 raise ValueError("conversions are not supported")
+            if name == "visit" or (name == "output_name" and numbered_name) or "{" in (spec or ""):
+                varies = True
         rendered = pattern.format(visit=1, phase=phase, output_name=output_name)
     except (KeyError, IndexError, ValueError) as exc:
         fail(
@@ -419,7 +430,7 @@ def _validate_output_pattern(
     try:
         if any(character in rendered for character in "*?["):
             raise ValueError("glob characters are not supported")
-        return normalize_relative_path(rendered)
+        return normalize_relative_path(rendered), varies
     except ValueError as exc:
         fail(
             "unsafe-output-path",

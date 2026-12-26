@@ -296,6 +296,22 @@ class ConfigTests(unittest.TestCase):
         phase = PHASE.replace('inputs = ["request"]', 'inputs = ["request", "request"]')
         self.assert_error(document(phase), "duplicate-value")
 
+    def test_fixed_outputs_can_be_shared_by_mutually_exclusive_branches(self) -> None:
+        start = PHASE.replace("{visit:03}-result.md", "summary").replace(
+            'outcome = "done"', 'outcome = "left"\ntarget = "one"'
+        ) + '[[phases.transitions]]\noutcome = "right"\ntarget = "two"\n'
+        branch = PHASE.replace("{visit:03}-result.md", "summary.md")
+        graph = start + branch.replace('id = "compose"', 'id = "one"') + branch.replace(
+            'id = "compose"', 'id = "two"'
+        )
+        load_pipeline(self.fixture.write(document(graph, artifact_pattern='"{output_name}"')))
+
+    def test_loop_can_number_the_output_name_or_block_before_revisiting(self) -> None:
+        loop = PHASE + '[[phases.transitions]]\noutcome = "again"\ntarget = "compose"\n'
+        load_pipeline(self.fixture.write(document(loop, artifact_pattern='"{phase}.md"')))
+        repeat = loop.replace("max_visits = 1", "max_visits = 2")
+        load_pipeline(self.fixture.write(document(repeat, artifact_pattern='"reports/{output_name}"')))
+
     def test_duplicate_outcome_is_rejected(self) -> None:
         phase = PHASE + '\n[[phases.transitions]]\noutcome = "done"\n'
         self.assert_error(document(phase), "duplicate-outcome")

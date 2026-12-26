@@ -346,7 +346,7 @@ class Engine:
         # Older runs may already have assigned a command log path to a visit.
         if phase.commands:
             for recorded in manifest["visits"]:
-                check_output_path(recorded["output"]["path"])
+                check_output_path(recorded["output"]["path"], self.pipeline.repository_root)
         # Keep this orchestration seam for overlapping-attempt fault injection.
         result = perform_validation(
             self.pipeline,

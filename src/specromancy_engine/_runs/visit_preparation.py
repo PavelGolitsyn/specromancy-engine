@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..artifacts import ArtifactError, render_output_path, resolve_input_reference
+from ..artifacts import (
+    ArtifactError, checked_write_path, paths_overlap, render_output_path, resolve_input_reference,
+)
 from .._config.config_models import PhaseConfig, PipelineConfig
 from ..hashing import relative_path, sha256_file
 from .run_records import InputArtifactRecord, RunRecord, SealedArtifactRecord
@@ -19,6 +21,31 @@ class VisitResources:
     output_path: str
     skill: SealedArtifactRecord
     template: SealedArtifactRecord | None
+
+
+def available_output_path(
+    directory: Path, manifest: RunRecord, pipeline: PipelineConfig, phase: PhaseConfig, ordinal: int,
+) -> str:
+    """Check both recorded reservations and the destination without creating files."""
+
+    path = render_output_path(pipeline, phase, ordinal)
+    for visit in manifest["visits"]:
+        previous = visit["output"]["path"]
+        if paths_overlap(path, previous):
+            raise ArtifactError(
+                f"visit output {path!r} conflicts with earlier output {previous!r}",
+                diagnostic_code="artifact-path-collision",
+                details={"path": path, "visit_number": ordinal},
+            )
+    try:
+        checked_write_path(directory, path, replace=False)
+    except (ArtifactError, OSError) as exc:
+        raise ArtifactError(
+            f"visit output {path!r} is unavailable: {exc}",
+            diagnostic_code="artifact-path-collision",
+            details={"path": path, "visit_number": ordinal},
+        ) from exc
+    return path
 
 
 def collect_resources(
@@ -40,14 +67,7 @@ def collect_resources(
         resolve_input_reference(reference, manifest, directory)
         for reference in phase.inputs
     ]
-    output_path = render_output_path(pipeline, phase, ordinal)
-    reserved_paths = {visit["output"]["path"] for visit in manifest["visits"]}
-    if output_path in reserved_paths or (directory / output_path).exists():
-        raise ArtifactError(
-            f"visit output path would overwrite an earlier artifact: {output_path}",
-            diagnostic_code="artifact-path-collision",
-            details={"path": output_path, "visit_number": ordinal},
-        )
+    output_path = available_output_path(directory, manifest, pipeline, phase, ordinal)
     skill = {
         "path": relative_path(phase.skill_path, repository_root),
         "sha256": sha256_file(phase.skill_path),

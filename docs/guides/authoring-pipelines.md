@@ -37,7 +37,18 @@ transitions.
 
 Use a unique run-relative path for each visit, for example
 `artifact_pattern = "artifacts/{visit:03}-{phase}.md"`. The engine checks the
-final path after expanding placeholders, including `{output_name}`.
+final path after expanding placeholders, including `{output_name}`. Each path
+component must fit in 255 UTF-8 bytes and contain no NUL character.
+The full path, including the repository root and `.specromancy/runs/<run-id>/`,
+must fit the filesystem's path limit. Shorten the output pattern or move the
+checkout closer to the filesystem root if the full path is too long.
+
+Fixed names such as `summary.md` work for one-time outputs. Mutually exclusive
+branches may share a name. On the same route, two visits cannot use the same
+file or use one file as the other's directory, such as `report` and
+`report/end.md`. Include `{visit}` in the path for a phase that can repeat.
+With `artifact_pattern = "reports/{output_name}"`, put the number in
+`output_name`, for example `"{visit:03}-summary.md"`.
 
 The engine reserves `commands/` for validation logs and owns `run.json`,
 `events.jsonl`, `.lock` and `artifacts/000-request.md`. A visit cannot use

@@ -9,6 +9,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from specromancy_engine.artifacts import ArtifactError
 from specromancy_engine.commands import execute_validation_commands
 from specromancy_engine.config import ValidationCommand, load_pipeline
 from specromancy_engine.engine import Engine, EngineError
@@ -43,7 +44,9 @@ def phase(name: str, *, target: str | None = None, extra: str = "") -> str:
 
 
 class SafetyFixture:
-    def __init__(self, phases: str, *, terminal: str = "next") -> None:
+    def __init__(
+        self, phases: str, *, terminal: str = "next", pattern: str = "artifacts/{visit:03}-{phase}.md",
+    ) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         (self.root / ".git").mkdir()
@@ -66,7 +69,7 @@ class SafetyFixture:
                 version = 1
                 start = "{names[0]}"
                 terminal_outcomes = ["{terminal}"]
-                artifact_pattern = "artifacts/{{visit:03}}-{{phase}}.md"
+                artifact_pattern = "{pattern}"
                 allow_non_git = true
                 {phases}
                 """
@@ -534,6 +537,56 @@ class SafetyContractTests(unittest.TestCase):
         finally:
             fixture.close()
 
+    def test_dynamic_output_conflict_prevents_transition_and_approval_request(self) -> None:
+        first = phase("first", target="second").replace("{visit:03}-first.md", "report-2").replace(
+            "transition_approval_conditions = []", 'transition_approval_conditions = ["accept"]'
+        )
+        for pattern in ("report-{visit}", "report-{visit}/end"):
+            with self.subTest(pattern=pattern):
+                second = phase("second").replace("{visit:03}-second.md", pattern)
+                second = second.replace('outcome = "next"', 'outcome = "done"')
+                fixture = SafetyFixture(first + second, terminal="done", pattern="{output_name}")
+                self.addCleanup(fixture.close)
+                run_id = fixture.start()
+                fixture.output(run_id)
+                directory = fixture.store.run_directory(run_id)
+                files = [directory / name for name in ("run.json", "events.jsonl", "report-2")]
+                before = [path.read_bytes() for path in files]
+                for operation in (
+                    lambda: fixture.engine.validate(run_id),
+                    lambda: fixture.engine.request_approval(run_id, reason="accept"),
+                ):
+                    with self.assertRaises(ArtifactError) as raised:
+                        operation()
+                    self.assertEqual(raised.exception.diagnostic_code, "artifact-path-collision")
+                    self.assertEqual([path.read_bytes() for path in files], before)
+
+    def test_successor_destination_is_checked_before_request_and_grant(self) -> None:
+        first = phase("first", target="second").replace(
+            "transition_approval_conditions = []", 'transition_approval_conditions = ["accept"]'
+        )
+        second = phase("second").replace('outcome = "next"', 'outcome = "done"')
+        fixture = SafetyFixture(first + second, terminal="done")
+        self.addCleanup(fixture.close)
+        run_id = fixture.start()
+        fixture.output(run_id)
+        directory = fixture.store.run_directory(run_id)
+        files = [directory / name for name in ("run.json", "events.jsonl")]
+        destination = directory / "artifacts/002-second.md"
+        for operation, expected in (
+            (lambda: fixture.engine.request_approval(run_id, reason="accept"), ExitCode.APPROVAL_REQUIRED),
+            (lambda: fixture.engine.approve(run_id, "first"), ExitCode.AGENT_ACTION_REQUIRED),
+        ):
+            destination.write_text("occupied")
+            before = [path.read_bytes() for path in files]
+            with self.assertRaises(ArtifactError) as raised:
+                operation()
+            self.assertEqual(raised.exception.diagnostic_code, "artifact-path-collision")
+            self.assertEqual([path.read_bytes() for path in files], before)
+            self.assertEqual(destination.read_text(), "occupied")
+            destination.unlink()
+            self.assertEqual(operation()["code"], expected)
+
     def test_loop_limit_blocks_before_new_visit(self) -> None:
         first = phase("first", target="second")
         second = phase(
@@ -580,12 +633,14 @@ class SafetyContractTests(unittest.TestCase):
                     fixture.engine.validate(run_id)
                     fixture.engine.start_phase(run_id, successor)
                 fixture.output(run_id)
+                # The limit prevents visit 5, so its path must not veto approval.
+                directory = fixture.store.run_directory(run_id)
+                (directory / "artifacts/005-first.md").write_text("occupied")
                 fixture.engine.request_approval(run_id, reason="retry")
                 blocked = fixture.engine.approve(run_id, "second", request_number=1)
                 self.assertEqual(blocked["code"], ExitCode.RUN_BLOCKED)
                 self.assertEqual(blocked["status"]["block"]["reason"], reason)
 
-                directory = fixture.store.run_directory(run_id)
                 files = [directory / name for name in ("run.json", "events.jsonl")]
                 before = [path.read_bytes() for path in files]
                 replay = fixture.engine.approve(run_id, "second", request_number=1)

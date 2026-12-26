@@ -444,10 +444,22 @@ is no longer running, a stale lock must be removed manually.
 
 Artifact paths in manifests are normalized relative paths. Visit outputs must
 respect the [reserved run paths](../guides/authoring-pipelines.md#visit-output-paths).
-The loader rejects conflicts in the sample rendering for visit 1 with
-`unsafe-output-path` (exit 3). The engine checks each actual visit path at
-preparation and rechecks saved output paths before running validation commands.
-A runtime conflict raises `artifact-path-collision` before writing any logs.
+The loader checks the visit 1 rendering for each phase. Components must be
+NUL-free and at most 255 UTF-8 bytes. When the repository filesystem reports
+a finite `PC_PATH_MAX`, the encoded absolute output path must be shorter than
+that limit to leave room for the terminating NUL. The same check applies to
+each rendered visit path at runtime. Fixed output paths cannot coincide
+or contain one another on a directed route, ignoring case. A phase on a
+cycle can use a fixed path only with `max_visits = 1`. The loader reports
+`unsafe-output-path` (exit 3) before run creation.
+
+The store checks the actual output against earlier visits and the filesystem
+when preparing each visit. It also checks the successor path under the run
+lock before recording a transition request or grant, unless the outcome ends
+the run or a limit prevents the successor. A collision raises
+`artifact-path-collision` (exit 12) without committing the operation.
+The engine rechecks saved output paths against reserved paths before
+running validation commands.
 
 `RunStore.write_visit_output` and command log capture reject symlinks anywhere
 below the run directory along the destination path. Existing destinations

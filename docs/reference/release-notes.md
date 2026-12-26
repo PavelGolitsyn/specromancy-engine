@@ -1,5 +1,10 @@
 # Changes since 0.1.4
 
+- `init` rejects conflicting fixed output paths, NUL characters, components
+  longer than 255 UTF-8 bytes and absolute output paths that exceed the
+  filesystem limit. The engine also checks the next
+  visit's destination before recording a transition approval request or grant.
+  See [visit output paths](../guides/authoring-pipelines.md#visit-output-paths).
 - Replacing a tracked file with an ordinary directory no longer requires
   staging the change before starting a run or validating a visit.
 - `init` now reports a non-normalized output path such as
