@@ -16,8 +16,11 @@ from .artifacts import (
     verify_manifest_artifacts,
     write_artifact_atomic,
 )
+from ._config.config_errors import PipelineConfigError
+from ._config.config_loader import load_pipeline
 from ._config.config_models import PipelineConfig
 from ._config.skill_sources import check_workflow_paths
+from ._engine.provenance import require_provenance
 from .exit_codes import ExitCode
 from .hashing import relative_path
 from .locking import RunLock
@@ -298,6 +301,17 @@ class RunStore:
             )
             return self._apply_decision_locked(directory, manifest, events, decision)
 
+    def _reload_pipeline(self, manifest: RunRecord) -> PipelineConfig:
+        path = self.repository_root / manifest["pipeline"]["path"]
+        return load_pipeline(path, self.repository_root)
+
+    def _verify_validation_inputs(
+        self, directory: Path, manifest: RunRecord, pipeline: PipelineConfig,
+    ) -> None:
+        verify_manifest_artifacts(manifest, directory)
+        self._require_pipeline(manifest, pipeline)
+        require_provenance(pipeline, manifest)
+
     def _output_hash_locked(
         self, directory: Path, manifest: RunRecord, events: list[EventRecord],
         visit: VisitRecord, *, validation_checks: list[Any] | None,
@@ -317,12 +331,24 @@ class RunStore:
             if approval is None and not validated:
                 raise
             actual = None
-        if approval is not None and (actual is None or actual != approval["artifact_sha256"]):
-            decision = approvals.invalidate_decision(
-                manifest, approval, decided_at=self._timestamp(), mismatches=["artifact"],
+        try:
+            pipeline = self._reload_pipeline(manifest) if command_results else None
+        except PipelineConfigError:
+            # An unreadable graph must not mask a known approval mismatch.
+            if approval is None or actual == approval["artifact_sha256"]:
+                raise
+            pipeline = None
+        if approval is not None:
+            mismatches = approvals.approval_integrity_errors(
+                approval, artifact_sha256=actual or "",
+                pipeline_sha256=pipeline.config_hash if pipeline else manifest["pipeline"]["sha256"],
             )
-            self._apply_decision_locked(directory, manifest, events, decision)
-            raise approvals.stale_error(approval, ["artifact"])
+            if mismatches:
+                decision = approvals.invalidate_decision(
+                    manifest, approval, decided_at=self._timestamp(), mismatches=mismatches,
+                )
+                self._apply_decision_locked(directory, manifest, events, decision)
+                raise approvals.stale_error(approval, mismatches)
         for expected in validated:
             if actual is None or actual != expected:
                 error = RunStoreError(
@@ -338,8 +364,8 @@ class RunStore:
                 )
                 self._apply_decision_locked(directory, manifest, events, failure)
                 raise error
-        if command_results:
-            verify_manifest_artifacts(manifest, directory)
+        if pipeline is not None:
+            self._verify_validation_inputs(directory, manifest, pipeline)
         assert actual is not None
         return actual
 
@@ -468,6 +494,10 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             decision = decide(copy.deepcopy(manifest))
+            if decision.disposition == "requested" and decision.approval["kind"] == "transition":
+                visit = visit_by_number(decision.manifest, decision.approval["visit_number"])
+                if visit["command_results"]:
+                    self._verify_validation_inputs(directory, manifest, self._reload_pipeline(manifest))
             decision.manifest = self._apply_decision_locked(
                 directory, manifest, events, decision,
             )

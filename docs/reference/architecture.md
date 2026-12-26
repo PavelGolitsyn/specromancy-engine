@@ -63,6 +63,7 @@ cli -> cli_commands
                                   -> supplied validation / timestamp callbacks
               -> RunStore -> visit_transitions
                           -> approvals (locked decisions)
+                          -> config_loader / provenance (post-command checks)
                           -> visit_preparation -> artifacts / hashing
                           -> run_persistence -> locking / run_validation / hashing
                           -> artifacts
@@ -294,7 +295,9 @@ The CLI never deletes, resets, stages, or commits repository work.
 
 Validation commands are trusted pipeline configuration expressed as argument
 arrays. They run without a shell. Full output stays in ignored run storage;
-bounded, secret-redacted summaries are recorded in the manifest.
+bounded, secret-redacted summaries are recorded in the manifest. Before accepting
+command results for a transition or approval request, the store reloads the
+recorded graph and checks sealed artifacts and prepared resources under the run lock.
 
 ## Canonical and generated content
 
