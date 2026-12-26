@@ -12,11 +12,13 @@ from .contracts import BLOCKED_OUTCOME
 GraphFailure = Callable[..., None]
 
 
-def reachable_from(start: str, edges: dict[str, set[str]]) -> frozenset[str]:
-    """Return all vertices reachable from *start*, including *start*."""
+def reachable_from(
+    start: str, edges: dict[str, set[str]], *, require_edge: bool = False,
+) -> frozenset[str]:
+    """When an edge is required, include the start only if a cycle returns to it."""
 
     seen: set[str] = set()
-    pending = [start]
+    pending = list(edges[start]) if require_edge else [start]
     while pending:
         current = pending.pop()
         if current in seen:
@@ -133,8 +135,8 @@ def validate_graph(
     start: str,
     terminal_outcomes: frozenset[str] | set[str],
     fail: GraphFailure,
-) -> None:
-    """Validate phase connectivity, bounded cycles, and input producers.
+) -> dict[str, set[str]]:
+    """Validate connectivity, bounded cycles and inputs, returning the phase edges.
 
     ``fail`` is supplied by the configuration layer so this module remains
     independent of diagnostic and domain-model implementation details.
@@ -343,3 +345,4 @@ def validate_graph(
                         "remove the input"
                     ),
                 )
+    return edges

@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import tempfile
 import textwrap
 import unittest
@@ -266,6 +267,37 @@ class RunStoreTests(unittest.TestCase):
         pipeline = load_pipeline(self.fixture.pipeline_path, self.fixture.root)
         path = render_output_path(pipeline, pipeline.phase("compose"), 1)
         self.assertEqual(path, "reports/commands/002-01-stdout.txt")
+
+    def test_maximum_component_length_allows_an_atomic_output_write(self) -> None:
+        name = "é" * 127 + "x"
+        graph = PIPELINE.replace("artifacts/{visit:03}-{phase}.md", name)
+        self.fixture.pipeline_path.write_text(graph)
+        pipeline = load_pipeline(self.fixture.pipeline_path, self.fixture.root)
+        store = RunStore(self.fixture.root)
+        store.create(pipeline, "long name", run_id=RUN_ID)
+        store.start_visit(RUN_ID, pipeline, "compose")
+        store.write_visit_output(RUN_ID, 1, "result")
+        self.assertEqual((store.run_directory(RUN_ID) / name).read_text(), "result")
+
+    def test_absolute_output_length_includes_run_directory_and_terminator(self) -> None:
+        directory = self.store.runs_root / RUN_ID
+        limit = os.pathconf(self.fixture.root, "PC_PATH_MAX")
+        if limit == -1:
+            self.skipTest("filesystem has no fixed path limit")
+        # Leave exactly enough room for a slash, a one-digit visit and the trailing NUL.
+        remaining = limit - len(os.fsencode(directory)) - 3
+        count, tail = divmod(remaining - 2, 201)
+        prefix = ("é" * 100 + "/") * count + "x" * (tail + 1) + "/"
+        pattern = prefix + "{visit}"
+        self.fixture.pipeline_path.write_text(PIPELINE.replace("artifacts/{visit:03}-{phase}.md", pattern))
+        pipeline = load_pipeline(self.fixture.pipeline_path, self.fixture.root)
+        self.store.create(pipeline, "long path", run_id=RUN_ID)
+        self.store.start_visit(RUN_ID, pipeline, "compose")
+        self.store.write_visit_output(RUN_ID, 1, "result")
+        self.assertEqual((directory / (prefix + "1")).read_text(), "result")
+        with self.assertRaises(ArtifactError) as raised:
+            render_output_path(pipeline, pipeline.phase("compose"), 10)
+        self.assertEqual(raised.exception.diagnostic_code, "invalid-output-path")
 
     def test_output_reservations_apply_to_the_actual_visit_number(self) -> None:
         graph = PIPELINE.replace(

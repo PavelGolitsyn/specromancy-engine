@@ -187,6 +187,10 @@ class CliContractTests(unittest.TestCase):
         graph = self.pipeline.read_text(encoding="utf-8")
         for artifact_pattern, output_name, field in (
             ("artifacts//{output_name}", "{visit:03}-result.md", "artifact_pattern"),
+            ("{output_name}", r"bad\u0000name", "artifact_pattern"),
+            ("{output_name}", "x" * 256, "artifact_pattern"),
+            ("{output_name}", "é" * 128 + "/result", "artifact_pattern"),
+            ("{output_name}", ("a" * 200 + "/") * 21 + "result", "artifact_pattern"),
             ("artifacts/{output_name}", "./result.md", "output_name"),
             ("artifacts/{output_name:.1}/result.md", ".hidden", "artifact_pattern"),
             (".", "result.md", "artifact_pattern"),
@@ -211,6 +215,23 @@ class CliContractTests(unittest.TestCase):
                 details = json.loads(result.stderr)["details"]
                 self.assertEqual(details["error_code"], "unsafe-output-path")
                 self.assertEqual(details["field"], field)
+                self.assertFalse((self.root / ".specromancy/runs").exists())
+
+    def test_init_rejects_fixed_output_conflicts_before_creating_a_run(self) -> None:
+        graph = self.pipeline.read_text().replace("artifacts/{visit:03}-{phase}.md", "{output_name}")
+        loop = graph.replace("max_visits = 1", "max_visits = 2").replace("{output_name}", "{phase}.md")
+        loop += '\n[[phases.transitions]]\noutcome = "again"\ntarget = "compose"\n'
+        first = graph.replace('outcome = "done"', 'outcome = "next"\ntarget = "finish"')
+        last = graph[graph.index("[[phases]]"):].replace('id = "compose"', 'id = "finish"')
+        cases = [loop]
+        for a, b in (("result", "result"), ("report", "Report/end"), ("report/end", "report")):
+            cases.append(first.replace("{visit:03}-result.md", a) + last.replace("{visit:03}-result.md", b))
+        for source in cases:
+            with self.subTest(graph=source):
+                self.pipeline.write_text(source)
+                result = self.command("init", "Conflicting outputs")
+                self.assertEqual(result.returncode, ExitCode.INVALID_PIPELINE, result.stderr)
+                self.assertEqual(json.loads(result.stderr)["details"]["error_code"], "unsafe-output-path")
                 self.assertFalse((self.root / ".specromancy/runs").exists())
 
     def test_unusable_commands_are_rejected_before_run_creation(self) -> None:

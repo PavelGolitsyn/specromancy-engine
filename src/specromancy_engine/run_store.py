@@ -494,14 +494,36 @@ class RunStore:
         directory = self.run_directory(run_id)
         with self._persistence.locked(directory, run_id) as (manifest, events):
             decision = decide(copy.deepcopy(manifest))
-            if decision.disposition == "requested" and decision.approval["kind"] == "transition":
-                visit = visit_by_number(decision.manifest, decision.approval["visit_number"])
-                if visit["command_results"]:
-                    self._verify_validation_inputs(directory, manifest, self._reload_pipeline(manifest))
+            if (decision.event_type and decision.approval["kind"] == "transition"
+                    and decision.disposition in {"requested", "granted"}):
+                self._check_transition_approval(directory, decision)
             decision.manifest = self._apply_decision_locked(
                 directory, manifest, events, decision,
             )
             return copy.deepcopy(decision)
+
+    def _check_transition_approval(
+        self, directory: Path, decision: approvals.ApprovalDecision,
+    ) -> None:
+        """Do not bind a decision to a successor that cannot be prepared."""
+
+        manifest, approval = decision.manifest, decision.approval
+        pipeline = self._reload_pipeline(manifest)
+        visit = visit_by_number(manifest, approval["visit_number"])
+        if decision.disposition == "requested" and visit["command_results"]:
+            self._verify_validation_inputs(directory, manifest, pipeline)
+        else:
+            self._require_pipeline(manifest, pipeline)
+        transition = visit_transitions.resolve_transition(pipeline, visit, approval["outcome"])
+        if transition is None or transition.target is None:
+            return
+        if visit_transitions.transition_limit_block(
+            manifest, pipeline, visit, transition, timestamp=approval["requested_at"],
+        ) is None:
+            visit_preparation.available_output_path(
+                directory, manifest, pipeline, pipeline.phase(transition.target),
+                len(manifest["visits"]) + 1,
+            )
 
     def _apply_decision_locked(
         self, directory: Path, previous: RunRecord, events: list[EventRecord],

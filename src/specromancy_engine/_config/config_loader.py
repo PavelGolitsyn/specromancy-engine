@@ -10,11 +10,12 @@ from typing import Any
 
 from .config_errors import PipelineConfigError
 from .config_fields import FieldContext
-from .config_models import PipelineConfig
-from .config_phase_parser import parse_phase
+from .config_models import PhaseConfig, PipelineConfig
+from .config_phase_parser import fixed_output_path, parse_phase
 from .config_serialization import _canonical_document, _encode_canonical_document
 from .skill_sources import SkillBindings
-from ..graph import validate_graph
+from ..artifacts import paths_overlap
+from ..graph import reachable_from, validate_graph
 
 
 SUPPORTED_SCHEMA_VERSION = 2
@@ -29,6 +30,29 @@ def _discover_root(path: Path) -> Path | None:
 
 class _Loader(FieldContext):
     """Assemble a pipeline from its configuration fields."""
+
+    def check_outputs(
+        self, phases: tuple[PhaseConfig, ...], pattern: str, edges: dict[str, set[str]],
+    ) -> None:
+        """Compare fixed outputs only along routes that can use both names."""
+
+        fixed = {phase.id: fixed_output_path(self, phase, pattern) for phase in phases}
+        for phase in phases:
+            path = fixed[phase.id]
+            if path is None:
+                continue
+            for target in sorted(reachable_from(phase.id, edges, require_edge=True)):
+                if target == phase.id and phase.max_visits == 1:
+                    continue
+                other = fixed[target]
+                if other is not None and paths_overlap(path, other):
+                    self.fail(
+                        "unsafe-output-path",
+                        f"phase {phase.id!r} output {path!r} conflicts with "
+                        f"phase {target!r} output {other!r} on a later visit",
+                        phase=target, field="artifact_pattern", value=pattern,
+                        remediation="use a unique path such as artifacts/{visit:03}-{phase}.md",
+                    )
 
     def parse(self, raw: Mapping[str, Any], *, adapter_bindings: SkillBindings | None = None) -> PipelineConfig:
         allowed_top = {
@@ -83,7 +107,7 @@ class _Loader(FieldContext):
                 value=raw_phases,
                 remediation="declare one or more [[phases]] tables",
             )
-        phases = tuple(parse_phase(self, item, artifact_pattern) for item in raw_phases)
+        phases = tuple(parse_phase(self, item) for item in raw_phases)
         bindings = adapter_bindings if adapter_bindings is not None else SkillBindings()
         bindings.bind_graph(self, phases)
         if adapter_bindings is None:
@@ -98,7 +122,8 @@ class _Loader(FieldContext):
                     value=phase.id,
                     remediation="rename the phase or terminal outcome",
                 )
-        validate_graph(phases, start, frozenset(terminal_outcomes), self.fail)
+        edges = validate_graph(phases, start, frozenset(terminal_outcomes), self.fail)
+        self.check_outputs(phases, artifact_pattern, edges)
         canonical = _canonical_document(
             schema_version,
             pipeline_id,
