@@ -120,6 +120,41 @@ class GitSnapshotTests(unittest.TestCase):
         )
         self.assertIn(".gitignore", result["mode_changed"])
 
+    def test_unstaged_directory_replacing_a_tracked_file(self) -> None:
+        before = capture_repository_snapshot(self.root)
+        path = self.root / "tracked.txt"
+        path.unlink()
+        path.mkdir()
+        (path / "ignored.txt").touch()
+        child = path / "inside"
+        child.write_text("new\n")
+        after = capture_repository_snapshot(self.root)
+
+        result = enforce_mutation_policy(before, after, "repository-write")
+        self.assertEqual(result["deleted"], ["tracked.txt"])
+        self.assertEqual(result["added"], ["tracked.txt/inside"])
+        self.assertEqual(result["metadata_changed"], [])
+        enforce_mutation_policy(before, after, "allowlist", ("tracked.txt/**",))
+        with self.assertRaises(GitError) as raised:
+            enforce_mutation_policy(before, after, "read-only")
+        self.assertEqual(raised.exception.diagnostic_code, "mutation-policy-violation")
+        self.assertEqual(
+            raised.exception.details["paths"], ["tracked.txt", "tracked.txt/inside"]
+        )
+
+        child.write_text("edited\n")
+        edited = capture_repository_snapshot(self.root)
+        self.assertEqual(compare_snapshots(after, edited)["changed"], ["tracked.txt/inside"])
+
+    def test_directory_replacement_does_not_hide_a_nested_repository(self) -> None:
+        path = self.root / "tracked.txt"
+        path.unlink()
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        with self.assertRaises(GitError) as raised:
+            capture_repository_snapshot(self.root)
+        self.assertEqual(raised.exception.diagnostic_code, "git-snapshot-failed")
+        self.assertEqual(raised.exception.details["path"], "tracked.txt")
+
     def test_symlink_target_is_hashed_without_following_it(self) -> None:
         outside = Path(self.temporary.name).parent / "specromancy-outside-target"
         outside.write_text("one\n")

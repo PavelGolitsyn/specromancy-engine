@@ -1,5 +1,7 @@
 # Changes since 0.1.4
 
+- Replacing a tracked file with an ordinary directory no longer requires
+  staging the change before starting a run or validating a visit.
 - `init` now reports a non-normalized output path such as
   `artifacts//{output_name}` as a configuration error (exit code 3) before
   creating a run.

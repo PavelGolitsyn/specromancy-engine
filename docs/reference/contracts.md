@@ -530,6 +530,8 @@ non-Git fixture or repository must explicitly set `allow_non_git = true`.
 Repository snapshots include every tracked and non-ignored untracked path and
 record file content, mode, and symlink target without following symlinks.
 `.git/` and CLI-owned `.specromancy/` storage are excluded.
+When an ordinary directory replaces a tracked file, snapshots treat the
+file as absent and capture visible descendants individually, even before staging.
 
 A tracked submodule is one path for mutation checks and allowlists. Its
 snapshot covers the checked-out commit, branch, index, and visible file

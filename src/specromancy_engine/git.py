@@ -54,7 +54,7 @@ def _capture_git_worktree(root: Path, *, exclude_run_storage: bool) -> dict[str,
             root, "symbolic-ref", "--quiet", "--short", "HEAD", text=True
         )
         listed = _git(
-            root, "ls-files", "-co", "--exclude-standard", "-z", text=False
+            root, "ls-files", "-co", "-t", "--exclude-standard", "-z", text=False
         )
         index = _git(root, "ls-files", "--stage", "-z", text=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -79,11 +79,11 @@ def _capture_git_worktree(root: Path, *, exclude_run_storage: bool) -> dict[str,
         if entry.startswith(b"160000 ")
     }
     files: dict[str, dict[str, Any]] = {}
-    for raw in listed.stdout.split(b"\0"):
-        if not raw:
+    for entry in listed.stdout.split(b"\0"):
+        if not entry:
             continue
-        path = os.fsdecode(raw)
-        normalized = PurePosixPath(path).as_posix()
+        tag, raw = entry.split(b" ", 1)  # ls-files -t marks untracked paths with '?'.
+        normalized = PurePosixPath(os.fsdecode(raw)).as_posix()
         if normalized == ".git" or normalized.startswith(".git/"):
             continue
         if exclude_run_storage and (
@@ -92,14 +92,10 @@ def _capture_git_worktree(root: Path, *, exclude_run_storage: bool) -> dict[str,
             continue
         if raw in gitlinks:
             record = _submodule_record(root, normalized)
-            if record is not None:
-                files[normalized] = record
-            continue
-        if not os.path.lexists(root / normalized):
-            # Deleted tracked files are represented by their absence and are
-            # therefore discovered by snapshot comparison.
-            continue
-        files[normalized] = _path_record(root, normalized)
+        else:
+            record = _path_record(root, normalized, tracked=tag != b"?")
+        if record is not None:
+            files[normalized] = record
     return {
         "is_worktree": True,
         "head": head_result.stdout.strip() if head_result.returncode == 0 else None,
@@ -237,11 +233,22 @@ def enforce_mutation_policy(
     return comparison
 
 
-def _path_record(root: Path, relative: str) -> dict[str, Any]:
+def _path_record(
+    root: Path, relative: str, *, tracked: bool = False
+) -> dict[str, Any] | None:
     path = root / relative
     try:
         metadata = path.lstat()
+        if tracked and stat.S_ISDIR(metadata.st_mode):
+            # Git lists the old file and the replacement's visible children
+            # separately. Keep rejecting nested repositories that hide contents.
+            try:
+                (path / ".git").lstat()
+            except FileNotFoundError:
+                return None
     except OSError as exc:
+        if tracked and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+            return None
         raise GitError(
             "git-snapshot-failed", "an enumerated path cannot be inspected", path=relative
         ) from exc
@@ -286,7 +293,9 @@ def _non_git_snapshot(root: Path) -> dict[str, Any]:
         if relative == ".specromancy" or relative.startswith(".specromancy/"):
             continue
         if path.is_symlink() or path.is_file():
-            files[relative] = _path_record(root, relative)
+            record = _path_record(root, relative)
+            if record is not None:
+                files[relative] = record
     return {
         "is_worktree": False,
         "head": None,
