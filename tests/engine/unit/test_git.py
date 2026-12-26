@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from specromancy_engine.git import (
     GitError,
@@ -237,6 +238,28 @@ class GitSnapshotTests(unittest.TestCase):
             snapshot = capture_repository_snapshot(root, allow_non_git=True)
             self.assertFalse(snapshot["is_worktree"])
             self.assertIn("file.txt", snapshot["files"])
+
+    def test_non_git_snapshot_skips_excluded_roots_before_descent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / ".git").mkdir()
+            (root / ".specromancy/runs").mkdir(parents=True)
+            (root / ".specromancy/runs/history").touch()
+            (root / "link").symlink_to(".specromancy")
+            nested = root / "docs/.specromancy"
+            nested.mkdir(parents=True)
+            (nested / "notes.md").touch()
+
+            with patch("os.scandir", wraps=os.scandir) as scan:
+                snapshot = capture_repository_snapshot(root, allow_non_git=True)
+
+            scanned = {Path(call.args[0]) for call in scan.call_args_list}
+            self.assertNotIn(root / ".git", scanned)
+            self.assertNotIn(root / ".specromancy", scanned)
+            self.assertEqual(
+                list(snapshot["files"]), ["docs/.specromancy/notes.md", "link"]
+            )
+            self.assertEqual(snapshot["files"]["link"]["kind"], "symlink")
 
 
 if __name__ == "__main__":

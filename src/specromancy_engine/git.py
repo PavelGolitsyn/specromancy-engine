@@ -7,6 +7,7 @@ import hashlib
 import os
 import stat
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -284,15 +285,21 @@ def _git(root: Path, *arguments: str, text: bool) -> subprocess.CompletedProcess
     )
 
 
+def _non_git_paths(root: Path) -> Iterator[Path]:
+    for path in root.iterdir():
+        if path.name in (".git", ".specromancy"):
+            continue
+        if not path.is_symlink() and path.is_dir():
+            yield from path.rglob("*")
+        else:
+            yield path
+
+
 def _non_git_snapshot(root: Path) -> dict[str, Any]:
     files: dict[str, dict[str, Any]] = {}
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root).as_posix()
-        if relative == ".git" or relative.startswith(".git/"):
-            continue
-        if relative == ".specromancy" or relative.startswith(".specromancy/"):
-            continue
+    for path in sorted(_non_git_paths(root)):
         if path.is_symlink() or path.is_file():
+            relative = path.relative_to(root).as_posix()
             record = _path_record(root, relative)
             if record is not None:
                 files[relative] = record
