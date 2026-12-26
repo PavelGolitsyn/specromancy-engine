@@ -61,11 +61,13 @@
 - If a loop limit blocks an approved transition, retrying
   `approve RUN_ID PHASE --request N` with the same request number now returns
   the saved block (exit code 9) without adding a revision or event.
-- After a transition grant, `status` now points to `run RUN_ID` if advancement
-  was interrupted or revalidation failed.
-- After a transition approval becomes stale, `status`, `run` and `resume` now
-  show how to request approval again. They supply a complete command when
-  possible and list any remaining `--reason` or `--outcome` choices.
+- After a transition grant, `status` and `resume` return status (0) and point
+  to `run RUN_ID` if advancement was interrupted or revalidation failed.
+  A declared stop can end the run while the grant awaits advancement.
+- A stale transition approval returns the same visit to active for repair.
+  `run`, `resume` and `phase` return an action packet (8) with a replacement
+  request or the remaining `--reason` and `--outcome` choices. Direct validation
+  cannot bypass fresh approval. Regenerate adapters for the updated instructions.
 - While a granted transition awaits advancement, `request-approval` now rejects
   a different reason, details or outcome with `approval-state-changed` (exit
   code 5). Use `run RUN_ID` or repeat the exact request to resume the grant.

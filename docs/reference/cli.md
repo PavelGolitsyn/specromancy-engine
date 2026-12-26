@@ -107,8 +107,11 @@ Granting the request rechecks the binding, validates again, and follows the
 saved transition. The unnumbered `approve RUN_ID PHASE` form remains available
 for transition approvals. `decline` applies only to actions.
 
-After `stale-approval` (7), use `status`, `run` or `resume` to see how to
-request transition approval again. If the pipeline changed, restore it first.
+After `stale-approval` (7), restore the original pipeline if it changed.
+The same visit is active again. Use `run`, `resume` or `phase` to recover
+its action packet (8). Repair the output in place if needed. For a stale
+transition, follow the packet's `final_validation_command` or `required_input`
+to request fresh approval. Direct `validate` is refused (5).
 When the phase leaves a choice, the CLI lists the allowed values and shows
 the command syntax. For example, a phase with two reasons and two successful
 outcomes might show the following guidance.
@@ -124,6 +127,12 @@ Usage: specromancy request-approval RUN_ID --reason REASON --outcome OUTCOME
 Choose values for the current output. The new request receives its own number
 and requires approval. If there is only one possible request, the CLI supplies
 the complete command.
+
+If approval succeeded but revalidation failed, `resume` returns status (0)
+with `run RUN_ID` as the retry command. Fix the cause and retry to use the
+existing grant. If a declared stop condition applies, `block` can end an
+active visit or a granted transition awaiting advancement. A pending
+decision must be resolved first. Blocking ends the run permanently (9).
 
 Run and visit state, exact details, and request number identify the decision.
 An exact pending retry returns the same record. A competing request, a decision

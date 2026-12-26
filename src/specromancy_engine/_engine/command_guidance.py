@@ -7,13 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from .._config.config_models import PhaseConfig
+from .._runs.run_records import RunRecord, VisitRecord
+from .approvals import stale_transition_request
 from .command_decisions import successful_outcomes
 
 
 NextStep = tuple[list[str] | None, dict[str, Any] | None]
 
 
-def validation_step(run_id: str, phase: PhaseConfig, *, root: Path | None = None) -> NextStep:
+def completion_step(
+    manifest: RunRecord, visit: VisitRecord, phase: PhaseConfig, *, root: Path | None = None,
+) -> NextStep:
+    """Choose the command that validates this output and respects its approval gate."""
     outcomes = successful_outcomes(phase)
     if not outcomes:
         return None, None
@@ -21,7 +26,12 @@ def validation_step(run_id: str, phase: PhaseConfig, *, root: Path | None = None
     command = ["specromancy"]
     if root is not None:
         command.extend(["--root", str(root)])
-    command.extend(["validate", run_id, phase.id])
+    previous_request = stale_transition_request(manifest, visit["ordinal"])
+    if previous_request is not None:
+        command.extend(["request-approval", manifest["run_id"]])
+        return _replacement_request(command, phase, previous_request, outcomes)
+
+    command.extend(["validate", manifest["run_id"], phase.id])
     if len(outcomes) == 1:
         return command, None
     return None, {
@@ -32,13 +42,13 @@ def validation_step(run_id: str, phase: PhaseConfig, *, root: Path | None = None
     }
 
 
-def replacement_request(run_id: str, phase: PhaseConfig, previous_request: int) -> NextStep:
+def _replacement_request(
+    command: list[str], phase: PhaseConfig, previous_request: int, outcomes: list[str],
+) -> NextStep:
     reasons = phase.transition_approval_conditions
-    outcomes = successful_outcomes(phase)
-    if not reasons or not outcomes:
+    if not reasons:
         return None, None
 
-    command = ["specromancy", "request-approval", run_id]
     choices = {}
     if len(reasons) > 1:
         choices["--reason"] = list(reasons)

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ._config.config_models import PipelineConfig
-from ._engine.command_guidance import render_required_input, validation_step
+from ._engine.command_guidance import completion_step, render_required_input
 from ._runs.run_records import RunRecord, SealedArtifactRecord, VisitRecord
 
 
@@ -25,8 +25,8 @@ def build_action_packet(
     run_directory = (
         pipeline.repository_root / ".specromancy" / "runs" / manifest["run_id"]
     )
-    validate_command, required_input = validation_step(
-        manifest["run_id"], phase, root=pipeline.repository_root
+    validate_command, required_input = completion_step(
+        manifest, visit, phase, root=pipeline.repository_root
     )
     return {
         "schema_version": ACTION_PACKET_SCHEMA_VERSION,
