@@ -57,6 +57,7 @@ class SafetyFixture:
             skill.write_text(f"---\nname: {name}\ndescription: Test.\n---\n")
         self.pipeline_path = self.root / "workflow/pipelines/safety.toml"
         self.pipeline_path.parent.mkdir()
+        (self.root / "workflow/template.md").write_text("Draft\n")
         self.pipeline_path.write_text(
             textwrap.dedent(
                 f"""
@@ -90,6 +91,109 @@ class SafetyFixture:
 
 
 class SafetyContractTests(unittest.TestCase):
+    def _workflow_edit(self, edit: str) -> tuple[SafetyFixture, str]:
+        command = json.dumps([
+            sys.executable, "-c",
+            "from pathlib import Path\n"
+            "if Path('.specromancy/edit').exists():\n"
+            f"    {edit}",
+        ])
+        collect = phase("collect", target="inspect", extra='output_template = "../template.md"')
+        inspect = phase("inspect", target="publish", extra=f"commands = [{command}]")
+        inspect = inspect.replace("read-only", "repository-write").replace(
+            "transition_approval_conditions = []", 'transition_approval_conditions = ["accept"]'
+        )
+        publish = phase("publish").replace('outcome = "next"', 'outcome = "done"')
+        fixture = SafetyFixture(collect + inspect + publish, terminal="done")
+        self.addCleanup(fixture.close)
+        run_id = fixture.start()
+        fixture.output(run_id)
+        fixture.engine.validate(run_id)
+        fixture.engine.start_phase(run_id, "inspect")
+        fixture.output(run_id)
+        return fixture, run_id
+
+    def test_commands_cannot_change_workflow_provenance(self) -> None:
+        graph = (
+            "p = Path('workflow/pipelines/safety.toml'); "
+            "p.write_text(p.read_text().replace('version = 1', 'version = 2'))"
+        )
+        template = "Path('workflow/template.md').write_text('changed')"
+        for operation, edit, diagnostic in (
+            ("validate", template, "provenance-hash-mismatch"),
+            ("validate", graph, "pipeline-hash-mismatch"),
+            ("request", template, "provenance-hash-mismatch"),
+            ("request", graph, "pipeline-hash-mismatch"),
+            ("approve", graph, "stale-approval"),
+        ):
+            with self.subTest(operation=operation, edit=edit):
+                fixture, run_id = self._workflow_edit(edit)
+                if operation == "approve":
+                    fixture.engine.request_approval(run_id, reason="accept")
+                before = fixture.store.load(run_id)
+                events = fixture.store.read_events(run_id)
+                (fixture.root / ".specromancy/edit").touch()
+                with self.assertRaises(SpecromancyError) as raised:
+                    if operation == "validate":
+                        fixture.engine.validate(run_id)
+                    elif operation == "request":
+                        fixture.engine.request_approval(run_id, reason="accept")
+                    else:
+                        fixture.engine.approve(run_id, "inspect")
+                self.assertEqual(raised.exception.diagnostic_code, diagnostic)
+                after = fixture.store.load(run_id)
+                recorded = fixture.store.read_events(run_id)
+                if operation == "approve":
+                    self.assertEqual(after["visits"], before["visits"])
+                    self.assertEqual(after["approvals"][0]["status"], "stale")
+                    self.assertEqual(recorded[-1]["type"], "approval-invalidated")
+                    self.assertEqual(recorded[-1]["payload"], {"mismatches": ["pipeline"]})
+                else:
+                    self.assertEqual(after, before)
+                    self.assertEqual(recorded, events)
+
+    def test_restoring_skill_allows_granted_transition_to_resume(self) -> None:
+        fixture, run_id = self._workflow_edit(
+            "p = Path('workflow/skills/inspect/SKILL.md'); p.write_text(p.read_text() + 'changed')"
+        )
+        skill = fixture.pipeline.phase("inspect").skill_path
+        original = skill.read_bytes()
+        fixture.engine.request_approval(run_id, reason="accept")
+        marker = fixture.root / ".specromancy/edit"
+        marker.touch()
+        with self.assertRaises(EngineError) as raised:
+            fixture.engine.approve(run_id, "inspect")
+        self.assertEqual(raised.exception.diagnostic_code, "provenance-hash-mismatch")
+        after = fixture.store.load(run_id)
+        self.assertEqual(after["status"], "awaiting-approval")
+        self.assertEqual(after["approvals"][0]["status"], "approved")
+        marker.unlink()
+        skill.write_bytes(original)
+        fixture.engine.run(run_id)
+        self.assertEqual(fixture.store.load(run_id)["visits"][-1]["phase_id"], "publish")
+
+    def test_pipeline_comment_during_validation_preserves_identity(self) -> None:
+        fixture, run_id = self._workflow_edit(
+            "p = Path('workflow/pipelines/safety.toml'); p.write_text(p.read_text() + '# comment')"
+        )
+        (fixture.root / ".specromancy/edit").touch()
+        fixture.engine.validate(run_id)
+        self.assertEqual(fixture.store.load(run_id)["visits"][-1]["phase_id"], "publish")
+
+    def test_invalid_graph_cannot_hide_a_changed_approved_output(self) -> None:
+        fixture, run_id = self._workflow_edit(
+            "Path('workflow/pipelines/safety.toml').write_text('invalid'); "
+            "output, = Path('.specromancy/runs').glob('*/artifacts/002-inspect.md'); "
+            "output.write_text('changed')"
+        )
+        fixture.engine.request_approval(run_id, reason="accept")
+        (fixture.root / ".specromancy/edit").touch()
+        with self.assertRaises(EngineError) as raised:
+            fixture.engine.approve(run_id, "inspect")
+        self.assertEqual(raised.exception.diagnostic_code, "stale-approval")
+        self.assertEqual(raised.exception.details["mismatches"], ["artifact"])
+        self.assertEqual(fixture.store.load(run_id)["approvals"][0]["status"], "stale")
+
     def test_request_drift_during_commands_stops_validation_and_approval(self) -> None:
         command = json.dumps([
             sys.executable, "-c",

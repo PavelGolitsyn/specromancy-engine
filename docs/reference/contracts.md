@@ -586,12 +586,20 @@ no successor. A mismatch with a transition approval still takes precedence
 and invalidates the approval. Low-level completion enforces the same comparison
 when supplied with a passing artifact check for the output.
 
-After validation commands run, the engine rechecks the request and every
-completed visit output under the run lock before sealing the current output
-or recording a transition approval request. A hash mismatch raises
-`artifact-hash-mismatch` (12) and prevents advancement, even if the successor
-does not use the changed artifact. A grant recorded before revalidation remains
-on file.
+After validation commands run, the engine rechecks the following inputs under
+the run lock before sealing the output or recording a transition approval request.
+These checks apply even when the phase permits repository writes.
+
+- The request and every completed output must still match their recorded
+  hashes, including artifacts unused by the successor (`artifact-hash-mismatch`, 12).
+- The recorded graph must load and retain its canonical identity
+  (`pipeline-hash-mismatch`, 3). TOML comments do not affect that identity.
+- Every prepared skill and template must still resolve to its recorded path.
+  Changed content at that path raises `provenance-hash-mismatch` (12).
+
+Drift prevents advancement. During grant revalidation, a changed pipeline
+hash or approved output invalidates the grant (`stale-approval`, 7). Other
+input mismatches retain the grant for retry after restoring the original files.
 
 ## Approval consistency
 

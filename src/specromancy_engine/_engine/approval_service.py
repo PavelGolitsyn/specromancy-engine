@@ -9,7 +9,7 @@ collaborator; successful evidence is committed with the request or transition.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import responses
 from .approvals import (
@@ -26,8 +26,10 @@ from ..git import GitError
 from ..exit_codes import ExitCode
 from .provenance import require_provenance
 from .._runs.run_records import ApprovalRecord, RunRecord, VisitRecord, current_visit
-from ..run_store import RunStore
 from .validation_service import ValidationResult, check_visit_mutation
+
+if TYPE_CHECKING:
+    from ..run_store import RunStore
 
 
 class ApprovalService:
@@ -181,8 +183,6 @@ class ApprovalService:
                 self.check_action_permission(value, visit, phase)
             elif self.artifact_hash(value, visit) != output_hash:
                 raise conflict(approval)
-            elif evidence.command_results:
-                verify_manifest_artifacts(value, self.store.run_directory(run_id))
             return decision
 
         decision = self.store.decide_approval(run_id, request)

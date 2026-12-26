@@ -45,6 +45,9 @@
 - If a validation command changes the request or a completed visit's output,
   the engine now reports `artifact-hash-mismatch` (exit code 12) before
   advancing the run or recording a transition approval request.
+- Validation commands that change the active pipeline or a prepared skill or
+  template now prevent advancement and new transition approval requests.
+  Changing the pipeline hash during revalidation invalidates the grant.
 - If a pipeline uses `blocked` as a nonterminal outcome, `init` now reports
   `nonterminal-blocked-outcome` (exit code 3) before creating a run.
 - If a phase declares only `blocked` and has no stop reason, `init` now reports
