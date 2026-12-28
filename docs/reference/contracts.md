@@ -412,8 +412,8 @@ and resume an interrupted grant.
 The low-level `prepare_visit`, `start_visit`, `block`, and `complete` methods
 are available only between visits, immediately after `create` or after
 `complete_visit` seals the current active visit without advancing the run.
-Use `Engine.block` to stop an active visit and `Engine.validate` to advance
-through the configured graph.
+Use `Engine.block` for a declared stop on an active visit or a granted
+transition awaiting advancement.
 
 Only the current visit can be activated, sealed, or advanced. Activation
 requires an `awaiting-agent` run with a pending visit. Repeating activation
@@ -528,8 +528,10 @@ successful outcome yields a complete command without `--outcome`. With no
 successful outcome there is no validation command. A pending visit still
 requires activation before validation.
 
-After a stale transition, `status`, `run` and `resume` give the same replacement
-guidance. A replacement decision includes the one-based `previous_request`.
+After a stale transition, `run`, `resume` and `phase` return the active action
+packet (8). Its completion command invokes `request-approval`. Status gives
+the same choices or directs the agent to `phase` to review action decisions.
+A replacement decision includes the one-based `previous_request`.
 Only transition reasons are eligible. If a single transition reason shares
 a phase with action reasons, the command includes that reason. Pipeline
 drift suppresses validation and replacement guidance until the original
@@ -638,8 +640,9 @@ conflicts. Replays and conflicts leave the revision and event log intact.
 Transition approval and advancement remain separate durable operations.
 After an interruption, only a granted transition can resume advancement.
 Revalidation failure records evidence and retains the grant. While that grant
-awaits advancement, status reports `specromancy run RUN_ID` as the next
-command. It retries validation before following the approved outcome.
+awaits advancement, `status` and `resume` return status (0) with
+`specromancy run RUN_ID` as the next command. It retries validation before
+following the approved outcome.
 `request-approval` can also resume the grant if the resolved reason, exact
 details and selected outcome match. A conflicting request returns
 `approval-state-changed` (5) without running validation or changing the grant,
@@ -647,6 +650,11 @@ revision or event log.
 A matching continuation of a completed transition leaves the successor untouched.
 If a loop limit blocked the approved transition, retrying its exact request
 number returns the saved block (exit 9) without adding a revision or event.
+
+A declared stop is also legal while a transition grant awaits advancement.
+It checks the observed revision and visit state under lock, preserves the
+decision history and records a terminal block without sealing the output.
+Pending requests of either kind prevent a stop.
 
 Validation commands execute outside the lock. A validation result, transition
 request, or block observed on an active visit may commit only at the observed
@@ -659,6 +667,13 @@ request, adding one `approval-invalidated` revision/event before returning
 `stale-approval` (7). Mismatch labels remain ordered: `artifact`, then `pipeline`.
 An in-flight duplicate invalidation of that same request returns `stale-approval`
 without another event, provided no replacement or visit change has occurred.
+
+Invalidation restores the same visit to `active` in that commit, preserving
+its output path and mutation baseline. When its latest transition request
+is stale, the agent can repair the output and request action permission.
+Only a fresh transition grant can advance the visit. `Engine.validate`,
+`RunStore.complete_visit` and an unapproved `RunStore.transition_visit` reject
+direct completion with `transition-approval-required` (5).
 
 An overtaken decision whose request is absent, replaced, ambiguous, missing
 identity fields, associated with the wrong run/visit, or completed with a different

@@ -8,7 +8,7 @@ from typing import Any
 from ._config.config_models import PipelineConfig
 from ._engine.approvals import approved_record
 from ._engine.command_guidance import (
-    NextStep, render_required_input, replacement_request, validation_step,
+    NextStep, completion_step, render_required_input,
 )
 from ._engine.provenance import pipeline_matches
 from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
@@ -114,6 +114,7 @@ def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep
             ), None
         if approved_record(manifest, current["ordinal"]) is not None:
             return ["specromancy", "run", run_id], None
+        return None, None
     else:
         return None, None
 
@@ -123,14 +124,7 @@ def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep
     phase = next((p for p in pipeline.phases if p.id == current["phase_id"]), None)
     if phase is None:
         return None, None
-    if state == "active":
-        return validation_step(run_id, phase)
-    for number in range(len(manifest["approvals"]), 0, -1):
-        record = manifest["approvals"][number - 1]
-        if (record.get("visit_number") == current["ordinal"]
-                and record.get("kind") == "transition" and record.get("status") == "stale"):
-            return replacement_request(run_id, phase, number)
-    return None, None
+    return completion_step(manifest, current, phase)
 
 
 def render_next_step(status: dict[str, Any]) -> str:

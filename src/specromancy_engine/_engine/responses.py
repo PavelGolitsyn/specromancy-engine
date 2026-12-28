@@ -6,6 +6,7 @@ from typing import Any
 
 from ..actions import build_action_packet
 from .approvals import approved_record, pending_approval
+from .command_decisions import illegal_transition
 from .._config.config_models import PipelineConfig
 from ..contracts import RESPONSE_SCHEMA_VERSION
 from ..exit_codes import ExitCode
@@ -51,12 +52,10 @@ def response_for_state(
         ordinal = visit["ordinal"] if visit is not None else -1
         approval = pending_approval(manifest, ordinal)
         if approval is not None:
-            message = "approval is required"
-        elif approved_record(manifest, ordinal) is not None:
-            message = "transition approved, run again to retry validation"
-        else:
-            message = "a new transition approval request is required"
-        return approval_response(pipeline, manifest, approval, message)
+            return approval_response(pipeline, manifest, approval, "approval is required")
+        if approved_record(manifest, ordinal) is not None:
+            return status_response(pipeline, manifest, "transition approved, run again to retry validation")
+        raise illegal_transition("visit has no pending request or granted transition", manifest)
     if manifest["status"] == "paused":
         return paused_response(pipeline, manifest, message)
     if manifest["status"] == "blocked":
@@ -79,7 +78,7 @@ def action_response(
 def approval_response(
     pipeline: PipelineConfig,
     manifest: RunRecord,
-    approval: ApprovalRecord | None,
+    approval: ApprovalRecord,
     message: str,
 ) -> dict[str, Any]:
     return {
@@ -87,7 +86,7 @@ def approval_response(
         "kind": "approval",
         "code": int(ExitCode.APPROVAL_REQUIRED),
         "message": message,
-        "approval": describe_approval(manifest, approval) if approval else None,
+        "approval": describe_approval(manifest, approval),
         "status": build_status(manifest, pipeline),
     }
 

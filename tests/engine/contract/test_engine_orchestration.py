@@ -300,7 +300,8 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                     self.assertEqual(raised.exception.details["mismatches"], mismatches)
                     after = fixture.new_store().load(RUN_ID)
                     self.assertEqual(after["revision"], before["revision"] + 1)
-                    self.assertEqual(after["status"], "awaiting-approval")
+                    self.assertEqual(after["status"], "active")
+                    self.assertEqual(after["visits"][0]["status"], "active")
                     self.assertEqual(after["approvals"][0]["status"], "stale")
                     for key in ("run_id", "phase_id", "visit_number", "artifact_sha256",
                                 "pipeline_sha256", "outcome", "requested_at"):

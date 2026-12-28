@@ -7,7 +7,7 @@ from typing import Any
 
 from ._engine import responses
 from ._engine.approval_service import ApprovalService
-from ._engine.approvals import approved_record
+from ._engine.approvals import approved_record, pending_approval, require_direct_transition
 from ._engine.command_decisions import (
     declared_reason, illegal_transition, select_outcome,
 )
@@ -176,6 +176,7 @@ class Engine:
                 f"visit cannot be validated from {visit['status']}", manifest
             )
         self._require_phase(visit, phase_id)
+        require_direct_transition(manifest, visit, outcome)
         phase = self.pipeline.phase(visit["phase_id"])
         selected = select_outcome(phase, outcome)
         evidence = self._perform_validation(manifest, visit, phase)
@@ -239,8 +240,13 @@ class Engine:
                 self.pipeline, manifest, "run is already blocked"
             )
         visit = current_visit(manifest)
-        if visit is None or visit["status"] != "active":
-            raise illegal_transition("only an active visit can be blocked", manifest)
+        if visit is None or visit["status"] not in {"active", "awaiting-approval"}:
+            raise illegal_transition("run cannot be blocked in its current state", manifest)
+        if visit["status"] == "awaiting-approval" and (
+            pending_approval(manifest, visit["ordinal"]) is not None
+            or approved_record(manifest, visit["ordinal"]) is None
+        ):
+            raise illegal_transition("resolve the pending approval before blocking", manifest)
         phase = self.pipeline.phase(visit["phase_id"])
         chosen_reason = declared_reason(reason, phase.stop_conditions, "stop")
         block = {
@@ -252,7 +258,9 @@ class Engine:
         }
 
         def change(value: RunRecord) -> None:
-            current = require_current_visit(value, visit["ordinal"], "active", revision=manifest["revision"])
+            current = require_current_visit(
+                value, visit["ordinal"], visit["status"], revision=manifest["revision"],
+            )
             current["status"] = "blocked"
             value["status"] = "blocked"
             value["block_reason"] = block

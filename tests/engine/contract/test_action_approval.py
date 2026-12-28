@@ -38,7 +38,9 @@ class ActionApprovalTests(unittest.TestCase):
         self.store = self.engine.store
 
     def cli(self, expected, *args, as_json=True):
-        command = [sys.executable, "-m", "specromancy_engine", "--root", str(self.root)]
+        command = [sys.executable, "-m", "specromancy_engine"]
+        if "--root" not in args:
+            command.extend(["--root", str(self.root)])
         result = subprocess.run(command + (["--json"] if as_json else []) + list(args),
                                 capture_output=True, text=True, check=False)
         output = result.stdout or result.stderr
@@ -143,26 +145,35 @@ class ActionApprovalTests(unittest.TestCase):
         before = self.store.load(run_id)
         events = self.store.read_events(run_id)
 
-        for verb, code in (("status", 0), ("run", 7), ("resume", 7)):
-            status = self.cli(code, verb, run_id)["status"]
-            self.assertIsNone(status["pending_approval"])
-            self.assertIsNone(status["next_command"])
-            required = status["required_input"]
+        status = self.cli(0, "status", run_id)["status"]
+        self.assertEqual(status["status"], "active")
+        self.assertIsNone(status["pending_approval"])
+        self.assertIsNone(status["next_command"])
+        for verb, code in (("status", 0), ("run", 8), ("resume", 8)):
+            if verb == "status":
+                required = status["required_input"]
+                prefix = command
+            else:
+                action = self.cli(code, verb, run_id)["action"]
+                self.assertIsNone(action["final_validation_command"])
+                required = action["required_input"]
+                prefix = ["specromancy", "--root", str(self.root), *command[1:]]
             self.assertEqual(required, {
                 "kind": "transition-approval", "cause": "stale-approval", "previous_request": 1,
-                "command_prefix": command,
+                "command_prefix": prefix,
                 "choices": {"--reason": ["ship", "review"], "--outcome": ["done", "other"]},
             })
             text = self.cli(code, verb, run_id, as_json=False)
             self.assertIn("request #1 is stale", text)
             self.assertIn("--reason  ship, review", text)
             self.assertIn("--outcome  done, other", text)
-            self.assertIn(f"Usage: specromancy request-approval {run_id} --reason REASON --outcome OUTCOME", text)
+            self.assertIn(f"request-approval {run_id} --reason REASON --outcome OUTCOME", text)
         self.assertEqual(self.store.load(run_id), before)
         self.assertEqual(self.store.read_events(run_id), events)
         self.assertEqual(self.invocations.read_text().splitlines(), ["check"])
 
-        replacement = self.cli(7, *required["command_prefix"][1:], "--reason", "review", "--outcome", "other")
+        replacement = self.cli(7, *status["required_input"]["command_prefix"][1:],
+                               "--reason", "review", "--outcome", "other")
         self.assertIsNone(replacement["status"]["required_input"])
         self.assertEqual(replacement["approval"]["request_number"], 2)
         result = self.cli(0, *replacement["status"]["next_command"][1:])
@@ -199,6 +210,75 @@ class ActionApprovalTests(unittest.TestCase):
                     self.assertIsNone(status["required_input"])
                     self.assertEqual(status["next_command"], command)
                     self.cli(7, *status["next_command"][1:])
+
+    def test_repair_keeps_the_transition_gate_across_an_action_decision(self):
+        run_id = self.start()
+        self.allow_check.touch()
+        self.store.write_visit_output(run_id, 1, "# Result\nOriginal.")
+        self.engine.request_approval(run_id, reason=TRANSITION)
+        original = self.store.load(run_id)["visits"][0]
+        self.store.write_visit_output(run_id, 1, "Missing heading")
+        self.cli(7, "approve", run_id, "compose", "--request", "1")
+        self.cli(6, "request-approval", run_id, "--reason", TRANSITION)
+        action = self.cli(8, "phase", run_id, "compose")["action"]
+        self.assertEqual(action["visit_id"], 1)
+        self.assertEqual(action["output"]["path"], original["output"]["path"])
+        self.assertEqual(action["final_validation_command"], [
+            "specromancy", "--root", str(self.root), "request-approval", run_id, "--reason", TRANSITION,
+        ])
+        self.request(run_id)
+        granted = self.cli(8, "approve", run_id, "compose", "--request", "2")["action"]
+        self.assertEqual(granted["final_validation_command"], action["final_validation_command"])
+        Path(granted["output"]["absolute_path"]).write_text("# Result\nRepaired.")
+        before = self.store.load(run_id)
+        events = self.store.read_events(run_id)
+        self.assertEqual(before["visits"][0]["mutation_baseline"], original["mutation_baseline"])
+        self.assertEqual(self.cli(5, "validate", run_id)["details"]["error_code"],
+                         "transition-approval-required")
+        for complete in (
+            lambda: self.store.complete_visit(run_id, 1),
+            lambda: self.store.transition_visit(run_id, self.pipeline, 1, outcome="done"),
+        ):
+            with self.assertRaises(SpecromancyError) as rejected:
+                complete()
+            self.assertEqual(rejected.exception.diagnostic_code, "transition-approval-required")
+        self.assertEqual(self.store.load(run_id), before)
+        self.assertEqual(self.store.read_events(run_id), events)
+        self.assertEqual(self.invocations.read_text().splitlines(), ["check"])
+        replacement = self.cli(7, *granted["final_validation_command"][1:])
+        self.assertEqual(replacement["approval"]["request_number"], 3)
+        self.cli(0, "approve", run_id, "compose", "--request", "3")
+
+    def test_declared_stop_after_invalidation_or_failed_grant_is_terminal(self):
+        for stale in (True, False):
+            with self.subTest(stale=stale):
+                run_id = self.start()
+                self.allow_check.touch()
+                self.store.write_visit_output(run_id, 1, "# Result\nOriginal.")
+                self.engine.request_approval(run_id, reason=TRANSITION)
+                if stale:
+                    self.store.write_visit_output(run_id, 1, "Missing heading")
+                else:
+                    self.allow_check.unlink()
+                self.cli(7 if stale else 6, "approve", run_id, "compose", "--request", "1")
+                if not stale:
+                    resumed = self.cli(0, "resume", run_id)
+                    self.assertEqual(resumed["kind"], "status")
+                    self.assertEqual(resumed["status"]["next_command"], ["specromancy", "run", run_id])
+                self.cli(5, "block", run_id, "--reason", "unknown")
+                before = self.store.load(run_id)
+                stop = ("block", run_id, "--reason", "stopped", "--details", "Missing evidence")
+                self.cli(9, *stop)
+                blocked = self.store.load(run_id)
+                self.assertEqual(blocked["revision"], before["revision"] + 1)
+                self.assertEqual(blocked["approvals"], before["approvals"])
+                self.assertEqual(self.events(run_id)[-1], "run-blocked")
+                self.assertIsNone(blocked["visits"][0]["output"]["sha256"])
+                self.allow_check.touch()
+                self.cli(9, *stop)
+                self.cli(9, "run", run_id)
+                self.cli(5, "approve", run_id, "compose", "--request", "1")
+                self.assertEqual(self.store.load(run_id), blocked)
 
     def test_only_a_matching_request_can_resume_a_granted_transition(self):
         source = self.source.replace(f'["{TRANSITION}"]', '["release", "accept"]')
@@ -377,6 +457,7 @@ class ActionApprovalTests(unittest.TestCase):
                 directory = self.store.run_directory(run_id)
                 files = [directory / name for name in ("run.json", "events.jsonl")]
                 before = [path.read_bytes() for path in files]
+                self.cli(5, "block", run_id, "--reason", "stopped")
                 for approval in (None, pending, dict(pending, status="approved")):
                     with self.assertRaises(SpecromancyError) as raised:
                         self.store.transition_visit(

@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from .engine_errors import EngineError
 from ..exit_codes import ExitCode
+from .._runs.run_errors import RunStoreError
 from .._runs.run_records import ApprovalRecord, RunRecord, VisitRecord, current_visit, latest_approval
 
 
@@ -63,6 +64,30 @@ def approval_integrity_errors(
 
 def pending_approval(manifest: RunRecord, visit_number: int) -> ApprovalRecord | None:
     return latest_approval(manifest, "pending", visit_number=visit_number)
+
+
+def stale_transition_request(manifest: RunRecord, visit_number: int) -> int | None:
+    """Find the last transition request, ignoring action decisions during repair."""
+    records = manifest["approvals"]
+    for number in range(len(records), 0, -1):
+        record = records[number - 1]
+        if record.get("visit_number") == visit_number and record.get("kind") == "transition":
+            return number if record.get("status") == "stale" else None
+    return None
+
+
+def require_direct_transition(
+    manifest: RunRecord, visit: VisitRecord, outcome: str | None,
+) -> None:
+    """A visit reopened for repair still needs a fresh transition grant."""
+    if (visit["status"] == "awaiting-approval"
+            or stale_transition_request(manifest, visit["ordinal"]) is not None):
+        raise RunStoreError(
+            "advancing this visit requires a granted transition approval",
+            diagnostic_code="transition-approval-required",
+            details={"visit_number": visit["ordinal"], "outcome": outcome},
+            code=ExitCode.ILLEGAL_TRANSITION,
+        )
 
 
 def approved_record(manifest: RunRecord, visit_number: int) -> ApprovalRecord | None:
@@ -350,9 +375,9 @@ def invalidate_decision(
     if record.get("status") not in ("pending", "approved"):
         raise conflict(observed)
     record.update(status="stale", decision="invalidated", actor="system", decided_at=decided_at)
+    updated["status"] = visit["status"] = "active"
     payload = {"mismatches": list(mismatches)}
     if record.get("kind") == "action":
-        updated["status"] = visit["status"] = "active"
         payload["request_number"] = updated["approvals"].index(record) + 1
     return ApprovalDecision(
         updated, copy.deepcopy(record), "stale", "approval-invalidated",
