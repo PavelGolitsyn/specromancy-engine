@@ -713,9 +713,24 @@ class SafetyContractTests(unittest.TestCase):
 
                 files = [directory / name for name in ("run.json", "events.jsonl")]
                 before = [path.read_bytes() for path in files]
-                replay = fixture.engine.approve(run_id, "second", request_number=1)
-                self.assertEqual(replay["code"], ExitCode.RUN_BLOCKED)
-                self.assertEqual(replay["status"], blocked["status"])
+                output = directory / "artifacts/004-second.md"
+                for state in ("original", "edited", "missing"):
+                    with self.subTest(output=state):
+                        if state == "edited":
+                            output.write_text("changed after blocking")
+                        elif state == "missing":
+                            output.unlink()
+                        replay = fixture.engine.approve(run_id, "second", request_number=1)
+                        self.assertEqual(replay["code"], ExitCode.RUN_BLOCKED)
+                        self.assertEqual(replay["status"], blocked["status"])
+                        self.assertEqual([path.read_bytes() for path in files], before)
+
+                graph = fixture.pipeline_path
+                graph.write_text(graph.read_text().replace("version = 1", "version = 2"))
+                changed = Engine(load_pipeline(graph, fixture.root), fixture.store)
+                with self.assertRaises(EngineError) as raised:
+                    changed.approve(run_id, "second", request_number=1)
+                self.assertEqual(raised.exception.diagnostic_code, "approval-state-changed")
                 self.assertEqual([path.read_bytes() for path in files], before)
 
 
