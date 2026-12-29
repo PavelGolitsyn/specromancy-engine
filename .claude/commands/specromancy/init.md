@@ -5,4 +5,4 @@ description: "create a run for DESCRIPTION"
 argument-hint: PIPELINE_ID DESCRIPTION
 ---
 
-Run `specromancy init "$1" --pipeline "$0" --json`. Use the returned run ID and recorded next command. If the response contains an action packet, load its `skill.absolute_path` and follow that canonical procedure exactly.
+Run `specromancy init "$1" --pipeline "$0" --json`. For a pending visit, run `action.start_command` with `--json` before editing. Load `skill.absolute_path` from the active packet and follow that procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.

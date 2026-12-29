@@ -86,7 +86,7 @@ def approval_response(
         "kind": "approval",
         "code": int(ExitCode.APPROVAL_REQUIRED),
         "message": message,
-        "approval": describe_approval(manifest, approval),
+        "approval": describe_approval(manifest, approval, pipeline.repository_root),
         "status": build_status(manifest, pipeline),
     }
 

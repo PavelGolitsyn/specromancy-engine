@@ -172,7 +172,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(paused["code"], ExitCode.RUN_PAUSED)
         self.assertEqual(paused["status"]["status"], "paused")
         self.assertEqual(
-            paused["status"]["next_command"], ["specromancy", "resume", run_id]
+            paused["status"]["next_command"],
+            ["specromancy", "--root", str(self.fixture.pipeline.repository_root), "resume", run_id],
         )
         manifest = self.fixture.store.load(run_id)
         self.assertEqual(manifest["visits"][0]["status"], "completed")
@@ -269,11 +270,12 @@ class EngineTests(unittest.TestCase):
             "action_decisions",
             "stop_conditions",
             "outcomes",
+            "start_command",
             "final_validation_command",
             "required_input",
         }
         self.assertEqual(set(first), expected_keys)
-        self.assertEqual(first["schema_version"], 2)
+        self.assertEqual(first["schema_version"], 3)
         self.assertIsNone(first["required_input"])
         self.assertEqual(
             set(first["skill"]), {"path", "sha256", "absolute_path"}
@@ -296,21 +298,19 @@ class EngineTests(unittest.TestCase):
             },
         )
         self.assertEqual(first["inputs"][0]["reference"], "request")
-        self.assertEqual(
-            first["final_validation_command"][:1],
-            ["specromancy"],
-        )
-        self.assertEqual(
-            first["final_validation_command"][-2:],
-            [first["run_id"], "survey"],
-        )
-
         run_id = first["run_id"]
-        self.fixture.engine.start_phase(run_id, "survey")
+        prefix = ["specromancy", "--root", str(self.fixture.pipeline.repository_root)]
+        self.assertEqual(first["start_command"], [*prefix, "phase", run_id, "survey"])
+        self.assertIsNone(first["final_validation_command"])
+        active = self.fixture.engine.start_phase(run_id, "survey")["action"]
+        self.assertIsNone(active["start_command"])
+        self.assertEqual(active["final_validation_command"], [*prefix, "validate", run_id, "survey"])
         self.fixture.output(run_id, "evidence\n")
         second = self.fixture.engine.validate(run_id, "survey")["action"]
         self.assertEqual(set(second), expected_keys)
         self.assertEqual(second["phase"], "publish")
+        self.assertEqual(second["start_command"], [*prefix, "phase", run_id, "publish"])
+        self.assertIsNone(second["final_validation_command"])
         self.assertEqual(
             [record["reference"] for record in second["inputs"]],
             ["request", "latest:survey"],

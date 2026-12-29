@@ -31,7 +31,10 @@ specromancy validate RUN_ID PHASE
 ```
 
 - `init DESCRIPTION --pipeline ID` creates a run, immutable request artifact, and pending
-  first visit. To pass a description beginning with a dash, place it after
+  first visit. Run `action.start_command` before editing to capture the
+  mutation baseline and get the active packet. This also applies to pending
+  visits returned by a transition or `resume`.
+  To pass a description beginning with a dash, place it after
   `--`, as in `specromancy init --pipeline implementation -- "--help"`.
   `--description-file PATH` reads the request from UTF-8 input.
   Relative description-file paths resolve from the selected consumer root.
@@ -53,22 +56,26 @@ specromancy validate RUN_ID PHASE
   `--outcome` is required when more than one non-blocking outcome is possible.
   Omit it when there is only one successful outcome. Use `block` with a declared
   stop reason for blocking; `--outcome blocked` is not a validation route.
-  While the run awaits an agent for the pending successor, retrying validation
-  of the previous phase with its recorded outcome or with no outcome returns
-  the successor action packet (exit 8). A different explicit outcome returns
-  `visit-already-completed` (exit 5) with the recorded and requested outcomes.
-  Both retries preserve the saved transition.
+  After completion or while the successor is pending, a retry refers to the
+  last completed visit. Matching or omitted arguments return the current
+  boundary (0 for completion, 13 for a pause, 8 for a pending successor).
+  A different phase returns `unexpected-phase`. A conflicting outcome returns
+  `visit-already-completed` with the recorded and requested outcomes.
+  Both errors return exit 5. Retries preserve the transition and any checkpoint.
 - `run RUN_ID` performs deterministic CLI work until the next agent, pause,
   approval, block, failure, or terminal boundary. It never launches a harness.
 
-For a branching phase, the action packet and active validation guidance show
+All emitted workflow commands and command prefixes include the absolute
+consumer `--root`. Append `--json` for machine-readable responses.
+
+For a branching phase, the active action packet and status show
 the available outcomes. For example, a phase with two successful outcomes
 and a blocking route might show the following in `status`.
 
 ```text
 Required choices:
   --outcome  done, alternate
-Usage: specromancy validate RUN_ID collect --outcome OUTCOME
+Usage: specromancy --root /project validate RUN_ID collect --outcome OUTCOME
 ```
 
 In JSON, append `"--outcome"` and the selected value from
@@ -121,7 +128,7 @@ Previous approval request #1 is stale.
 Required choices:
   --reason  ship, review
   --outcome  done, other
-Usage: specromancy request-approval RUN_ID --reason REASON --outcome OUTCOME
+Usage: specromancy --root /project request-approval RUN_ID --reason REASON --outcome OUTCOME
 ```
 
 Choose values for the current output. The new request receives its own number

@@ -5,4 +5,4 @@ description: "resume a run"
 argument-hint: RUN_ID
 ---
 
-Run `specromancy resume "$0" --json`. If the response contains an action packet, load its `skill.absolute_path` and follow that canonical procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.
+Run `specromancy resume "$0" --json`. For a pending visit, run `action.start_command` with `--json` before editing. Load `skill.absolute_path` from the active packet and follow that procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.

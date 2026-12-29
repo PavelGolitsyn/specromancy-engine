@@ -146,11 +146,12 @@ cannot be bypassed by invoking its pending phase directly. Conversation
 transcripts, harness task identifiers, and adapter-local state are never
 required for recovery.
 
-Status commands and prefixes rely on the consumer working directory. From
-elsewhere, add `--root /absolute/path/to/consumer`. An action packet includes
-the absolute root in both `final_validation_command` and the alternative
-`required_input.command_prefix`. For a branching phase, append `--outcome` and
-the value selected by the phase skill to that prefix. Preserve each argument
+For a pending visit, run `action.start_command` with `--json` before editing
+and follow the returned active packet. Commands and prefixes in action,
+status and approval responses include the absolute consumer root, so a
+different harness can execute them from another directory.
+For a branching phase, append `--outcome` and the value selected by the
+phase skill to `required_input.command_prefix`. Preserve each argument
 as a separate array element, including descriptions containing spaces.
 Never evaluate prompt placeholders as shell code.
 

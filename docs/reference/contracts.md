@@ -153,9 +153,8 @@ package entry point. Generated instructions use `specromancy`; the harness
 process must inherit its environment on `PATH`. Activating a terminal does not
 update an already-running GUI harness. The repository root is found by walking
 upward to a `.git` directory or worktree marker. `--root` supplies an explicit
-root for fixtures and non-Git directories. Status commands and prefixes rely on
-the consumer cwd (or an added `--root`). Action commands and prefixes already
-carry the absolute consumer root.
+root for fixtures and non-Git directories. Action, status and approval commands
+and command prefixes all start with `["specromancy", "--root", ABSOLUTE_ROOT]`.
 
 ### Adapter generation
 
@@ -391,6 +390,13 @@ immediately, including for a pending successor at a paused edge. Activation
 records the start timestamp and mutation baseline without refreshing those
 records. Resume releases a paused checkpoint while leaving the successor pending.
 
+After completion or while a successor is pending (including a pause),
+`Engine.validate` checks any supplied phase and outcome against the last
+completed visit. A phase mismatch raises `unexpected-phase` and an outcome
+mismatch raises `visit-already-completed` (exit 5). Matching or omitted
+arguments return the current boundary. Neither case reruns validators,
+commits a transition or releases a checkpoint.
+
 `RunStore.transition_visit(run_id, pipeline, visit_number, outcome=...)` resolves
 the target, pause behavior, and traversal limit from the visit's configured
 transition. An undeclared outcome raises `RunStoreError` with `undeclared-outcome`
@@ -501,9 +507,9 @@ represented by the strings `"inf"`, `"-inf"`, and `"nan"`.
 A phase action includes `action`. An approval request includes `approval` and
 `status`. Paused, read-only, and terminal workflow responses include `status`.
 
-The nested `action` and `status` objects both use schema version 2. An
+The nested `action` and `status` objects both use schema version 3. An
 action packet contains stable keys for `run_id`,
-`visit_id`, `visit_attempt`, `visit_status`, `phase`, `skill`, `inputs`,
+`visit_id`, `visit_attempt`, `visit_status`, `start_command`, `phase`, `skill`, `inputs`,
 `output`, `template`, `mutation`, `completion_criteria`, `validation`,
 `action_approval_conditions`, `transition_approval_conditions`, `action_decisions`,
 `stop_conditions`, `outcomes`, `required_input`, and
@@ -511,6 +517,11 @@ action packet contains stable keys for `run_id`,
 run-relative paths and add `absolute_path` for direct harness use.
 
 ### Command guidance
+
+For a pending visit, `action.start_command` supplies the same `phase` command
+as `status.next_command`. Both `action.final_validation_command` and
+`action.required_input` are null. Run the start command before editing and
+use the returned active packet, where `start_command` is null.
 
 When a decision is needed, `action.final_validation_command` or
 `status.next_command` is null and the corresponding `required_input` object
@@ -523,10 +534,9 @@ Otherwise `required_input` is null.
 | Branching validation | `validation` | `outcome-required` | `--outcome` |
 | Replacement transition request | `transition-approval` | `stale-approval` | `--reason`, `--outcome`, or both |
 
-Validation choices follow declaration order and exclude `blocked`. A single
+Active validation choices follow declaration order and exclude `blocked`. A single
 successful outcome yields a complete command without `--outcome`. With no
-successful outcome there is no validation command. A pending visit still
-requires activation before validation.
+successful outcome there is no validation command.
 
 After a stale transition, `run`, `resume` and `phase` return the active action
 packet (8). Its completion command invokes `request-approval`. Status gives

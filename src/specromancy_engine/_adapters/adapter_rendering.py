@@ -75,20 +75,15 @@ def _harness_invocation(harness: str, command: AdapterCommand) -> str:
 
 
 def _command_follow(command: AdapterCommand) -> str:
-    if command.name == "init":
-        return (
-            "Use the returned run ID and recorded next command. If the response contains "
-            "an action packet, load its `skill.absolute_path` and follow that canonical "
-            "procedure exactly."
-        )
     if command.name == "status":
         return (
             "Report the persisted status and recorded next command. Do not infer run state "
             "from conversation history."
         )
     return (
-        "If the response contains an action packet, load its `skill.absolute_path` and "
-        "follow that canonical procedure exactly. Stop at any recorded pause, approval, "
+        "For a pending visit, run `action.start_command` with `--json` before editing. "
+        "Load `skill.absolute_path` from the active packet and follow that procedure exactly. "
+        "Stop at any recorded pause, approval, "
         "block, validation failure, or terminal result."
     )
 

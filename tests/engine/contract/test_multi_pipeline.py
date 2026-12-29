@@ -200,20 +200,22 @@ class MultiPipelineContractTests(PipelineCLICase):
             with self.subTest(source=source):
                 initial = self.initialize("alpha")
                 run_id = initial["run_id"]
+                pending = self.invoke("resume", run_id).stdout
+                self.assertIn(f"phase {run_id} compose", pending)
+                self.assertNotIn("--outcome", pending)
                 action = self.command("run", run_id)[1]["action"]
                 status = self.command("status", run_id)[1]["status"]
                 self.assertIsNone(initial["final_validation_command"])
                 self.assertIsNone(action["final_validation_command"])
                 self.assertIsNone(status["next_command"])
-                self.assertEqual(initial["required_input"], action["required_input"])
+                self.assertIsNone(initial["required_input"])
                 suffix = ["validate", run_id, "compose"]
                 expected = {
                     "kind": "validation", "cause": "outcome-required",
                     "choices": {"--outcome": ["done", "alternate"]},
-                    "command_prefix": ["specromancy", *suffix],
+                    "command_prefix": ["specromancy", "--root", str(self.root), *suffix],
                 }
                 self.assertEqual(status["required_input"], expected)
-                expected["command_prefix"] = ["specromancy", "--root", str(self.root), *suffix]
                 self.assertEqual(action["required_input"], expected)
                 for verb in ("resume", "status"):
                     text = self.invoke(verb, run_id).stdout
@@ -268,7 +270,7 @@ class MultiPipelineContractTests(PipelineCLICase):
         actions = [self.initialize("alpha"), self.initialize("beta")]
         for action, pipeline_id, phase in zip(actions, ("alpha", "beta"), ("compose", "inspect")):
             run_id = action["run_id"]
-            self.assertNotIn("--pipeline", action["final_validation_command"])
+            self.assertNotIn("--pipeline", action["start_command"])
             code, payload = self.command("status", run_id)
             self.assertEqual(code, ExitCode.SUCCESS, payload)
             self.assertEqual(payload["status"]["pipeline"]["id"], pipeline_id)
@@ -276,7 +278,9 @@ class MultiPipelineContractTests(PipelineCLICase):
             self.assertEqual(code, ExitCode.AGENT_ACTION_REQUIRED, payload)
             self.assertEqual(payload["action"]["phase"], phase)
             Path(payload["action"]["output"]["absolute_path"]).write_text("## Result\nRecorded evidence.\n", encoding="utf-8")
-            result = subprocess.run(payload["action"]["final_validation_command"], cwd=ROOT, capture_output=True, text=True)
+            validation = payload["action"]["final_validation_command"]
+            self.assertEqual(validation, ["specromancy", "--root", str(self.root), "validate", run_id, phase])
+            result = subprocess.run(validation, cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(result.returncode, ExitCode.SUCCESS, result.stderr)
             code, payload = self.command("resume", run_id)
             self.assertEqual(code, ExitCode.SUCCESS, payload)

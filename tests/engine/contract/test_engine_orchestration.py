@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,32 +20,50 @@ from tests.engine.contract.test_safety import SafetyFixture, phase
 
 
 class EngineOrchestrationContractTests(unittest.TestCase):
-    def test_validation_retry_checks_recorded_outcome_with_successor_pending(self) -> None:
-        routes = phase("collect", target="publish") + (
+    def test_validation_retry_checks_the_last_completed_visit_at_each_boundary(self) -> None:
+        collect = phase("collect", target="publish")
+        checkpoint = collect + (
+            'pause = true\n[[phases.transitions]]\noutcome = "done"\n'
+        )
+        shared_target = collect + (
             '[[phases.transitions]]\noutcome = "alternate"\ntarget = "publish"\n'
         )
         publish = phase("publish").replace('outcome = "next"', 'outcome = "done"')
-        fixture = SafetyFixture(routes + publish, terminal="done")
-        self.addCleanup(fixture.close)
-        run_id = fixture.start()
-        fixture.output(run_id)
-        advanced = fixture.engine.validate(run_id, "collect", outcome="next")
-        directory = fixture.store.run_directory(run_id)
-        manifest, events = directory / "run.json", directory / "events.jsonl"
-        before = manifest.read_bytes(), events.read_bytes()
-
-        for outcome in ("next", None):
-            replay = fixture.engine.validate(run_id, "collect", outcome=outcome)
-            self.assertEqual(replay["code"], ExitCode.AGENT_ACTION_REQUIRED)
-            self.assertEqual(replay["action"], advanced["action"])
-        for phase_id in ("collect", None):
-            with self.assertRaises(EngineError) as raised:
-                fixture.engine.validate(run_id, phase_id, outcome="alternate")
-            self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
-            self.assertEqual(raised.exception.diagnostic_code, "visit-already-completed")
-            self.assertEqual(raised.exception.details["recorded_outcome"], "next")
-            self.assertEqual(raised.exception.details["requested_outcome"], "alternate")
-        self.assertEqual((manifest.read_bytes(), events.read_bytes()), before)
+        for routes, outcome, conflict, resume, code in (
+            (checkpoint, "next", "done", False, ExitCode.RUN_PAUSED),
+            (checkpoint, "next", "done", True, ExitCode.AGENT_ACTION_REQUIRED),
+            (checkpoint, "done", "next", False, ExitCode.SUCCESS),
+            (shared_target, "next", "alternate", False, ExitCode.AGENT_ACTION_REQUIRED),
+        ):
+            with self.subTest(boundary=code, conflict=conflict):
+                fixture = SafetyFixture(routes + publish, terminal="done")
+                self.addCleanup(fixture.close)
+                run_id = fixture.start()
+                fixture.output(run_id)
+                boundary = fixture.engine.validate(run_id, "collect", outcome=outcome)
+                if resume:
+                    self.assertEqual(boundary["code"], ExitCode.RUN_PAUSED)
+                    boundary = fixture.engine.resume(run_id)
+                self.assertEqual(boundary["code"], code)
+                restarted = Engine(fixture.pipeline, RunStore(fixture.root))
+                directory = fixture.store.run_directory(run_id)
+                files = [directory / "run.json", directory / "events.jsonl"]
+                before = [path.read_bytes() for path in files]
+                for phase_id, requested in product(("collect", None), (outcome, None)):
+                    replay = restarted.validate(run_id, phase_id, outcome=requested)
+                    self.assertEqual(replay["code"], boundary["code"])
+                    self.assertEqual(replay[boundary["kind"]], boundary[boundary["kind"]])
+                for phase_id in ("collect", None):
+                    with self.assertRaises(EngineError) as raised:
+                        restarted.validate(run_id, phase_id, outcome=conflict)
+                    self.assertEqual(raised.exception.code, ExitCode.ILLEGAL_TRANSITION)
+                    self.assertEqual(raised.exception.diagnostic_code, "visit-already-completed")
+                    self.assertEqual(raised.exception.details["recorded_outcome"], outcome)
+                    self.assertEqual(raised.exception.details["requested_outcome"], conflict)
+                with self.assertRaises(EngineError) as raised:
+                    restarted.validate(run_id, "unknown")
+                self.assertEqual(raised.exception.diagnostic_code, "unexpected-phase")
+                self.assertEqual([path.read_bytes() for path in files], before)
 
     def test_losing_validation_preserves_winning_command_logs(self) -> None:
         command = json.dumps([
@@ -346,7 +365,9 @@ class EngineOrchestrationContractTests(unittest.TestCase):
                     self.assertEqual(after["status"], "awaiting-approval")
                     self.assertEqual(after["approvals"][0]["status"], "approved")
                     resumed = restarted.resume(run_id)["status"]
-                    self.assertEqual(resumed["next_command"], ["specromancy", "run", run_id])
+                    self.assertEqual(resumed["next_command"], [
+                        "specromancy", "--root", str(fixture.root.resolve()), "run", run_id,
+                    ])
                     self.assertIsNone(resumed["required_input"])
                     visit = after["visits"][0]
                     self.assertEqual(visit["command_results"][0]["exit_code"], 1)

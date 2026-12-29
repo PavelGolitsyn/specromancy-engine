@@ -133,44 +133,11 @@ class Engine:
         outcome: str | None = None,
     ) -> dict[str, Any]:
         manifest = self._load(run_id)
-        if manifest["status"] == "completed":
-            return responses.status_response(
-                self.pipeline, manifest, "run is already completed"
-            )
-        if manifest["status"] == "paused":
-            return responses.paused_response(
-                self.pipeline, manifest, "run is paused; resume it first"
-            )
         visit = current_visit(manifest)
         if visit is None:
             raise illegal_transition("run has no current visit", manifest)
-        if visit["status"] == "pending":
-            previous = manifest["visits"][-2] if len(manifest["visits"]) > 1 else None
-            if previous is not None and previous["status"] == "completed" and (
-                phase_id is None or phase_id == previous["phase_id"]
-            ):
-                recorded = previous["chosen_outcome"]
-                if outcome is not None and outcome != recorded:
-                    raise EngineError(
-                        ExitCode.ILLEGAL_TRANSITION,
-                        f"phase {previous['phase_id']!r} already recorded outcome {recorded!r}, "
-                        f"but the retry requested {outcome!r}. Phase {visit['phase_id']!r} is pending.",
-                        "visit-already-completed",
-                        visit_number=previous["ordinal"],
-                        recorded_outcome=recorded,
-                        requested_outcome=outcome,
-                    )
-                return responses.action_response(
-                    self.pipeline,
-                    manifest,
-                    visit,
-                    "validation was already recorded; the next phase requires agent action",
-                )
-            raise illegal_transition(
-                f"phase {visit['phase_id']!r} must be started before validation",
-                manifest,
-                expected_phase=visit["phase_id"],
-            )
+        if manifest["status"] in {"completed", "paused", "awaiting-agent"}:
+            return self._replay_validation(manifest, visit, phase_id, outcome)
         if visit["status"] != "active":
             raise illegal_transition(
                 f"visit cannot be validated from {visit['status']}", manifest
@@ -196,6 +163,38 @@ class Engine:
             command_results=evidence.command_results,
         )
         return responses.after_transition(self.pipeline, updated, selected)
+
+    def _replay_validation(
+        self, manifest: RunRecord, visit: VisitRecord, phase_id: str | None, outcome: str | None,
+    ) -> dict[str, Any]:
+        """Match a retry against the terminal visit or the pending visit's predecessor."""
+        recorded = visit
+        if visit["status"] == "pending" and len(manifest["visits"]) > 1:
+            recorded = manifest["visits"][-2]
+        if recorded["status"] != "completed":
+            raise illegal_transition(
+                f"phase {visit['phase_id']!r} must be started before validation",
+                manifest, expected_phase=visit["phase_id"],
+            )
+        self._require_phase(recorded, phase_id)
+        if outcome is not None and outcome != recorded["chosen_outcome"]:
+            raise EngineError(
+                ExitCode.ILLEGAL_TRANSITION,
+                f"phase {recorded['phase_id']!r} already recorded outcome "
+                f"{recorded['chosen_outcome']!r}, but the retry requested {outcome!r}",
+                "visit-already-completed",
+                visit_number=recorded["ordinal"],
+                recorded_outcome=recorded["chosen_outcome"],
+                requested_outcome=outcome,
+            )
+        if manifest["status"] == "completed":
+            return responses.status_response(self.pipeline, manifest, "run is already completed")
+        if manifest["status"] == "paused":
+            return responses.paused_response(self.pipeline, manifest, "run is paused; resume it first")
+        return responses.action_response(
+            self.pipeline, manifest, visit,
+            "validation was already recorded; the next phase requires agent action",
+        )
 
     def request_approval(
         self,
