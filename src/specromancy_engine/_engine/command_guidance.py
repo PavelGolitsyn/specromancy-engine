@@ -15,23 +15,25 @@ from .command_decisions import successful_outcomes
 NextStep = tuple[list[str] | None, dict[str, Any] | None]
 
 
+def cli_command(root: Path, *args: str) -> list[str]:
+    """Keep emitted commands independent of the caller's working directory."""
+    return ["specromancy", "--root", str(root), *args]
+
+
 def completion_step(
-    manifest: RunRecord, visit: VisitRecord, phase: PhaseConfig, *, root: Path | None = None,
+    manifest: RunRecord, visit: VisitRecord, phase: PhaseConfig, *, root: Path,
 ) -> NextStep:
     """Choose the command that validates this output and respects its approval gate."""
     outcomes = successful_outcomes(phase)
     if not outcomes:
         return None, None
 
-    command = ["specromancy"]
-    if root is not None:
-        command.extend(["--root", str(root)])
     previous_request = stale_transition_request(manifest, visit["ordinal"])
     if previous_request is not None:
-        command.extend(["request-approval", manifest["run_id"]])
+        command = cli_command(root, "request-approval", manifest["run_id"])
         return _replacement_request(command, phase, previous_request, outcomes)
 
-    command.extend(["validate", manifest["run_id"], phase.id])
+    command = cli_command(root, "validate", manifest["run_id"], phase.id)
     if len(outcomes) == 1:
         return command, None
     return None, {

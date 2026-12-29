@@ -7,4 +7,4 @@ agent: agent
 ---
 
 Using the values supplied after this prompt's slash command, replace the
-placeholders in `specromancy init DESCRIPTION --pipeline PIPELINE_ID --json` and run it. Use the returned run ID and recorded next command. If the response contains an action packet, load its `skill.absolute_path` and follow that canonical procedure exactly.
+placeholders in `specromancy init DESCRIPTION --pipeline PIPELINE_ID --json` and run it. For a pending visit, run `action.start_command` with `--json` before editing. Load `skill.absolute_path` from the active packet and follow that procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.

@@ -27,11 +27,11 @@
 - For phases with multiple successful outcomes, action packets and `status`
   now list the valid `--outcome` choices and show how to complete the
   `validate` command. The choices exclude `blocked`.
-- While the next phase awaits agent action, retrying `validate` for the
-  previous phase with a different `--outcome` now reports
-  `visit-already-completed` (exit code 5) and preserves the recorded route.
-  A retry with the recorded outcome or with no `--outcome` still returns the
-  pending phase's action packet (exit code 8).
+- Pending packets now provide `start_command` before exposing validation
+  guidance. Emitted workflow commands include the absolute consumer root.
+- After completion or while the successor is pending, including at a pause,
+  `validate` rejects a conflicting phase or outcome with exit 5. Matching
+  retries return the recorded boundary without changing the run.
 - `init` now accepts `--help`, `-h`, `--json`, and `--quiet` as literal request
   text after `--`.
 - `RunStore.mutate` now rejects invalid audit events before committing the mutation.
@@ -101,12 +101,13 @@
 
 ## Upgrade notes
 
-Run `specromancy adapters generate` after upgrading to refresh the launch
-skills. Existing runs need no migration.
+Run `specromancy adapters generate` after upgrading to refresh the harness
+wrappers and launch skills. Existing runs need no migration.
 
-The JSON `action` and `status` objects now use schema version 2. The response
-envelope remains at version 1. Update integrations and custom phase skills
-to check `required_input` before executing `action.final_validation_command`
+The JSON `action` and `status` objects now use schema version 3. The response
+envelope remains at version 1. For a pending visit, execute
+`action.start_command` before editing and use the returned active packet.
+Check `required_input` before executing `action.final_validation_command`
 or `status.next_command`. When a choice is required, the command field is
 null. Start with `required_input.command_prefix` and append each flag in
 `required_input.choices` followed by one of its listed values.

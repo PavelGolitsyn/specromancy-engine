@@ -133,7 +133,7 @@ class ConsumerRootTests(unittest.TestCase):
         self.assertEqual(Path(action["inputs"][0]["absolute_path"]).read_text(), f"Request for {phase}\n")
         run_root = root / ".specromancy/runs" / action["run_id"]
         self.assertTrue(Path(action["output"]["absolute_path"]).is_relative_to(run_root))
-        self.assertEqual(action["final_validation_command"][:3], ["specromancy", "--root", str(root)])
+        self.assertEqual(action["start_command"][:3], ["specromancy", "--root", str(root)])
 
     def test_installed_cli_uses_explicit_workflow_resources_from_an_unrelated_directory(self) -> None:
         root = self.base / "workflow-only"
@@ -175,7 +175,7 @@ class ConsumerRootTests(unittest.TestCase):
             run_id = action["run_id"]
             status = self.command(self.outside, "--root", str(root), "status", run_id, module=True)["status"]
             self.assertEqual(status["pipeline"]["id"], "shared")
-            self.command(root / "nested/deeper", phase, run_id, expected=8)
+            action = self.command(root / "nested/deeper", phase, run_id, expected=8)["action"]
             Path(action["output"]["absolute_path"]).write_text(json.dumps({"consumer": phase}), encoding="utf-8")
             result = subprocess.run(action["final_validation_command"], cwd=self.outside,
                                     env=self.env, capture_output=True, text=True)
@@ -255,6 +255,33 @@ class ConsumerRootTests(unittest.TestCase):
         payload = self.command(self.outside, "--root", str(denied), "init", "Request", "--pipeline", "shared", expected=ExitCode.INVALID_PIPELINE)
         self.assertEqual(payload["details"]["error_code"], "git-worktree-required")
         self.assertFalse((denied / ".specromancy").exists())
+
+    def test_non_git_guidance_runs_from_an_unrelated_directory(self) -> None:
+        root = self.base / "standalone project"
+        write_consumer(root, "compose", allow_non_git=True)
+        graph = root / "workflow/pipelines/flow.toml"
+        graph.write_text(graph.read_text().replace(
+            "action_approval_conditions = []", 'action_approval_conditions = ["change"]'
+        ))
+        prefix = ["--root", str(root)]
+        for decision in ("approve", "decline"):
+            with self.subTest(decision=decision):
+                pending = self.command(self.outside, *prefix, "init", "Result",
+                                       "--pipeline", "shared", expected=8)["action"]
+                run_id = pending["run_id"]
+                status = self.command(self.outside, *prefix, "status", run_id)["status"]
+                expected_start = ["specromancy", *prefix, "phase", run_id, "compose"]
+                self.assertEqual(pending["start_command"], expected_start)
+                self.assertEqual(status["next_command"], expected_start)
+                active = self.run_rendered([*pending["start_command"], "--json"], cwd=self.outside)["action"]
+                self.assertEqual(active["visit_status"], "active")
+                request = self.command(self.outside, *prefix, "request-approval", run_id,
+                                       "--details", "Proposed change", expected=7)
+                self.assertEqual(request["status"]["next_command"], request["approval"]["approve_command"])
+                argv = request["approval"][decision + "_command"]
+                action = self.run_rendered([*argv, "--json"], cwd=self.outside)["action"]
+                Path(action["output"]["absolute_path"]).write_text('{"consumer":"compose"}')
+                self.run_rendered([*action["final_validation_command"], "--json"], cwd=self.outside, expected=0)
 
     def test_saved_provenance_survives_registry_retargeting_but_registry_is_mandatory(self) -> None:
         action = self.command(self.first, "init", "Request", "--pipeline", "shared", expected=8)["action"]
@@ -394,6 +421,8 @@ class ConsumerRootTests(unittest.TestCase):
                     self.assertEqual(argv, ["specromancy", name, *arguments, "--json"])
                     result = self.run_rendered(argv, cwd=root / "nested/deeper",
                                                expected=0 if name == "status" else 8)
+                    if name in ("init", "resume"):
+                        self.assertIn("action.start_command", text)
                     if name == "init":
                         action = result["action"]
                         run_id = action["run_id"]
@@ -402,9 +431,8 @@ class ConsumerRootTests(unittest.TestCase):
                         source = Path(result["action"]["skill"]["absolute_path"])
                         self.assertEqual(source, root / "workflow/skills/compose/SKILL.md")
                         self.assertIn("Use amber resources.", source.read_text())
-            # Status argv uses cwd; validation argv independently carries the root.
             status = self.command(root, "status", run_id)["status"]
-            self.assertEqual(status["next_command"], ["specromancy", "validate", run_id, "amber"])
+            self.assertEqual(status["next_command"], ["specromancy", "--root", str(root), "validate", run_id, "amber"])
             Path(action["output"]["absolute_path"]).write_text('{"consumer":"amber"}\n')
             self.run_rendered([*status["next_command"], "--json"], cwd=root / "nested/deeper", expected=0)
 
@@ -426,11 +454,12 @@ class ConsumerRootTests(unittest.TestCase):
                 argv = [description if token == "DESCRIPTION" else token for token in shlex.split(invocations[0])]
                 action = self.run_rendered(argv, cwd=root)["action"]
                 self.assertEqual(action["phase"], "amber")
-                self.assertEqual(action["final_validation_command"][:3], ["specromancy", "--root", str(root)])
+                expected_start = ["specromancy", "--root", str(root), "phase", action["run_id"], "amber"]
+                self.assertEqual(action["start_command"], expected_start)
                 self.assertIn(description, Path(action["inputs"][0]["absolute_path"]).read_text())
                 status = self.command(root, "status", action["run_id"])["status"]
-                self.assertEqual(status["next_command"], ["specromancy", "phase", action["run_id"], "amber"])
-                self.run_rendered([*status["next_command"], "--json"], cwd=root)
+                self.assertEqual(status["next_command"], expected_start)
+                action = self.run_rendered([*status["next_command"], "--json"], cwd=self.outside)["action"]
                 Path(action["output"]["absolute_path"]).write_text('{"consumer":"amber"}\n')
                 result = subprocess.run(action["final_validation_command"], cwd=self.outside,
                                         env=self.env, capture_output=True, text=True)

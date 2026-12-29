@@ -3,28 +3,29 @@
 from __future__ import annotations
 
 import shlex
+from pathlib import Path
 from typing import Any
 
 from ._config.config_models import PipelineConfig
 from ._engine.approvals import approved_record
 from ._engine.command_guidance import (
-    NextStep, completion_step, render_required_input,
+    NextStep, cli_command, completion_step, render_required_input,
 )
 from ._engine.provenance import pipeline_matches
 from ._runs.run_records import ApprovalRecord, RunRecord, current_visit, latest_approval
 
 
-STATUS_SCHEMA_VERSION = 2
+STATUS_SCHEMA_VERSION = 3
 
 
-def describe_approval(manifest: RunRecord, approval: ApprovalRecord) -> dict[str, Any]:
+def describe_approval(manifest: RunRecord, approval: ApprovalRecord, root: Path) -> dict[str, Any]:
     if not approval.get("phase_id") or not approval.get("reason"):
         return approval
     number = manifest["approvals"].index(approval) + 1
-    target = [manifest["run_id"], approval.get("phase_id"), "--request", str(number)]
-    result = {**approval, "request_number": number, "approve_command": ["specromancy", "approve", *target]}
+    target = [manifest["run_id"], approval["phase_id"], "--request", str(number)]
+    result = {**approval, "request_number": number, "approve_command": cli_command(root, "approve", *target)}
     if approval.get("kind") == "action":
-        result["decline_command"] = ["specromancy", "decline", *target]
+        result["decline_command"] = cli_command(root, "decline", *target)
     return result
 
 
@@ -43,7 +44,7 @@ def render_approval(record: dict[str, Any]) -> str:
 
 def build_status(
     manifest: RunRecord,
-    pipeline: PipelineConfig | None,
+    pipeline: PipelineConfig,
     *,
     warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -65,7 +66,7 @@ def build_status(
         "run_id": manifest["run_id"],
         "pipeline": {
             **manifest["pipeline"],
-            "current_sha256": pipeline.config_hash if pipeline is not None else None,
+            "current_sha256": pipeline.config_hash,
         },
         "status": manifest["status"],
         "current": (
@@ -79,7 +80,10 @@ def build_status(
             else None
         ),
         "completed_visits": completed,
-        "pending_approval": describe_approval(manifest, pending_approval) if pending_approval else None,
+        "pending_approval": (
+            describe_approval(manifest, pending_approval, pipeline.repository_root)
+            if pending_approval else None
+        ),
         "block": manifest["block_reason"],
         "terminal_result": manifest["terminal_result"],
         "next_command": command,
@@ -88,43 +92,44 @@ def build_status(
     }
 
 
-def _next_step(manifest: RunRecord, pipeline: PipelineConfig | None) -> NextStep:
+def _next_step(manifest: RunRecord, pipeline: PipelineConfig) -> NextStep:
+    root = pipeline.repository_root
     run_id = manifest["run_id"]
     state = manifest["status"]
     if state == "paused":
-        return ["specromancy", "resume", run_id], None
+        return cli_command(root, "resume", run_id), None
     if state == "blocked":
-        return ["specromancy", "status", run_id], None
+        return cli_command(root, "status", run_id), None
     current = current_visit(manifest)
     if current is None:
         return None, None
     if state == "awaiting-agent":
-        return ["specromancy", "phase", run_id, current["phase_id"]], None
+        return cli_command(root, "phase", run_id, current["phase_id"]), None
     if state == "active":
         if any(record.get("kind") == "action" and record.get("visit_number") == current["ordinal"]
                and record.get("status") in {"approved", "declined"} for record in manifest["approvals"]):
-            return ["specromancy", "phase", run_id, current["phase_id"]], None
+            return cli_command(root, "phase", run_id, current["phase_id"]), None
     elif state == "awaiting-approval":
         pending = latest_approval(
             manifest, "pending", visit_number=current["ordinal"]
         )
         if pending:
-            return describe_approval(manifest, pending).get(
-                "approve_command", ["specromancy", "approve", run_id, current["phase_id"]]
+            return describe_approval(manifest, pending, root).get(
+                "approve_command", cli_command(root, "approve", run_id, current["phase_id"])
             ), None
         if approved_record(manifest, current["ordinal"]) is not None:
-            return ["specromancy", "run", run_id], None
+            return cli_command(root, "run", run_id), None
         return None, None
     else:
         return None, None
 
     # Only the original graph can supply valid reasons and outcomes.
-    if pipeline is None or not pipeline_matches(pipeline, manifest):
+    if not pipeline_matches(pipeline, manifest):
         return None, None
     phase = next((p for p in pipeline.phases if p.id == current["phase_id"]), None)
     if phase is None:
         return None, None
-    return completion_step(manifest, current, phase)
+    return completion_step(manifest, current, phase, root=root)
 
 
 def render_next_step(status: dict[str, Any]) -> str:

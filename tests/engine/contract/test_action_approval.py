@@ -110,7 +110,7 @@ class ActionApprovalTests(unittest.TestCase):
         self.assertEqual(self.store.load(run_id)["visits"][0], before)
         self.assertEqual(self.events(run_id)[-2:], ["approval-requested", "approval-granted"])
         self.assertEqual(self.cli(0, "status", run_id)["status"]["next_command"],
-                         ["specromancy", "phase", run_id, "compose"])
+                         ["specromancy", "--root", str(self.root), "phase", run_id, "compose"])
         self.assertEqual(self.cli(8, "phase", run_id, "compose")["action"], action)
         self.assertEqual(action["action_decisions"][0]["details"], "Install A")
         output.write_text("# Result\nEvidence.\n")
@@ -137,7 +137,7 @@ class ActionApprovalTests(unittest.TestCase):
         self.cli(8, "run", run_id)
         self.allow_check.touch()
         self.store.write_visit_output(run_id, 1, "# Result\nEvidence.\n")
-        command = ["specromancy", "request-approval", run_id]
+        command = ["specromancy", "--root", str(self.root), "request-approval", run_id]
         self.cli(7, *command[1:], "--reason", "ship", "--outcome", "done")
         self.store.write_visit_output(run_id, 1, "# Result\nEdited.\n")
         stale = self.cli(7, "approve", run_id, "compose")
@@ -152,15 +152,13 @@ class ActionApprovalTests(unittest.TestCase):
         for verb, code in (("status", 0), ("run", 8), ("resume", 8)):
             if verb == "status":
                 required = status["required_input"]
-                prefix = command
             else:
                 action = self.cli(code, verb, run_id)["action"]
                 self.assertIsNone(action["final_validation_command"])
                 required = action["required_input"]
-                prefix = ["specromancy", "--root", str(self.root), *command[1:]]
             self.assertEqual(required, {
                 "kind": "transition-approval", "cause": "stale-approval", "previous_request": 1,
-                "command_prefix": prefix,
+                "command_prefix": command,
                 "choices": {"--reason": ["ship", "review"], "--outcome": ["done", "other"]},
             })
             text = self.cli(code, verb, run_id, as_json=False)
@@ -201,7 +199,7 @@ class ActionApprovalTests(unittest.TestCase):
                 self.store.write_visit_output(run_id, 1, "# Result\nEdited.\n")
                 self.cli(7, "approve", run_id, "compose")
                 status = self.engine.status(run_id)["status"]
-                command = ["specromancy", "request-approval", run_id, *fixed]
+                command = ["specromancy", "--root", str(self.root), "request-approval", run_id, *fixed]
                 if choices:
                     self.assertIsNone(status["next_command"])
                     self.assertEqual(status["required_input"]["command_prefix"], command)
@@ -264,7 +262,9 @@ class ActionApprovalTests(unittest.TestCase):
                 if not stale:
                     resumed = self.cli(0, "resume", run_id)
                     self.assertEqual(resumed["kind"], "status")
-                    self.assertEqual(resumed["status"]["next_command"], ["specromancy", "run", run_id])
+                    self.assertEqual(resumed["status"]["next_command"], [
+                        "specromancy", "--root", str(self.root), "run", run_id,
+                    ])
                 self.cli(5, "block", run_id, "--reason", "unknown")
                 before = self.store.load(run_id)
                 stop = ("block", run_id, "--reason", "stopped", "--details", "Missing evidence")

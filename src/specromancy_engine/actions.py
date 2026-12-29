@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ._config.config_models import PipelineConfig
-from ._engine.command_guidance import completion_step, render_required_input
+from ._engine.command_guidance import cli_command, completion_step, render_required_input
 from ._runs.run_records import RunRecord, SealedArtifactRecord, VisitRecord
 
 
-ACTION_PACKET_SCHEMA_VERSION = 2
+ACTION_PACKET_SCHEMA_VERSION = 3
 
 
 def build_action_packet(
@@ -25,15 +25,20 @@ def build_action_packet(
     run_directory = (
         pipeline.repository_root / ".specromancy" / "runs" / manifest["run_id"]
     )
-    validate_command, required_input = completion_step(
-        manifest, visit, phase, root=pipeline.repository_root
-    )
+    start_command = validate_command = required_input = None
+    if visit["status"] == "pending":
+        start_command = cli_command(pipeline.repository_root, "phase", manifest["run_id"], phase.id)
+    elif visit["status"] == "active":
+        validate_command, required_input = completion_step(
+            manifest, visit, phase, root=pipeline.repository_root
+        )
     return {
         "schema_version": ACTION_PACKET_SCHEMA_VERSION,
         "run_id": manifest["run_id"],
         "visit_id": visit["ordinal"],
         "visit_attempt": visit["attempt"],
         "visit_status": visit["status"],
+        "start_command": start_command,
         "phase": phase.id,
         "skill": _repository_record(pipeline.repository_root, visit["skill"]),
         "inputs": [
@@ -105,12 +110,14 @@ def render_action_packet(packet: dict[str, Any]) -> str:
         reasons = packet[f"{kind}_approval_conditions"]
         if reasons:
             approval_reasons.append(f"{kind.capitalize()} approval reasons: {', '.join(reasons)}")
-    if packet["required_input"] is not None:
-        validation = render_required_input(packet["required_input"])
+    if packet["start_command"] is not None:
+        guidance = "Start before editing: " + shlex.join(packet["start_command"])
+    elif packet["required_input"] is not None:
+        guidance = render_required_input(packet["required_input"])
     elif packet["final_validation_command"] is not None:
-        validation = "Validate: " + shlex.join(packet["final_validation_command"])
+        guidance = "Validate: " + shlex.join(packet["final_validation_command"])
     else:
-        validation = "No validation outcome is available."
+        guidance = "No validation outcome is available."
     return "\n".join(
         (
             f"Run: {packet['run_id']}",
@@ -126,7 +133,7 @@ def render_action_packet(packet: dict[str, Any]) -> str:
               for a in packet["action_decisions"]),
             "Completion criteria:",
             criteria or "- none",
-            validation,
+            guidance,
         )
     )
 

@@ -4,4 +4,4 @@
 description: "resume a run"
 ---
 
-Run `specromancy resume "$1" --json`. If the response contains an action packet, load its `skill.absolute_path` and follow that canonical procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.
+Run `specromancy resume "$1" --json`. For a pending visit, run `action.start_command` with `--json` before editing. Load `skill.absolute_path` from the active packet and follow that procedure exactly. Stop at any recorded pause, approval, block, validation failure, or terminal result.

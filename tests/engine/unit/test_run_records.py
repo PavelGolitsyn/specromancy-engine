@@ -10,7 +10,7 @@ from specromancy_engine import run_store
 from specromancy_engine._runs import run_validation
 from specromancy_engine._engine.approvals import approved_record, pending_approval
 from specromancy_engine.status import build_status
-from tests.engine.contract.compatibility_support import RUN_ID, read_record
+from tests.engine.contract.compatibility_support import RUN_ID, CompatibilityFixture, read_record
 
 
 def manifest_at(state: str = "active") -> dict:
@@ -224,11 +224,16 @@ class RunIdentityTests(unittest.TestCase):
 
 
 class SelectionOutcomeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        fixture = CompatibilityFixture()
+        self.addCleanup(fixture.close)
+        self.pipeline = fixture.pipeline
+
     def test_status_tolerates_absent_current_and_keeps_completed_current(self) -> None:
         value = manifest_at()
         for ordinal in (None, 999):
             value["current_visit"] = ordinal
-            status = build_status(value, None)
+            status = build_status(value, self.pipeline)
             self.assertIsNone(status["current"])
             self.assertIsNone(status["next_command"])
             self.assertIsNone(run_records.current_visit(value))
@@ -236,7 +241,7 @@ class SelectionOutcomeTests(unittest.TestCase):
             run_records.visit_by_number(value, 999)
         self.assertEqual(raised.exception.diagnostic_code, "visit-not-found")
         value = manifest_at("completed")
-        self.assertEqual(build_status(value, None)["current"]["status"], "completed")
+        self.assertEqual(build_status(value, self.pipeline)["current"]["status"], "completed")
         self.assertEqual(run_records.current_visit(value)["status"], "completed")
 
     def test_approval_status_is_global_but_next_command_and_engine_are_per_visit(self) -> None:
@@ -247,18 +252,21 @@ class SelectionOutcomeTests(unittest.TestCase):
         approved = {"kind": "transition", "status": "approved", "visit_number": current}
         other = {"kind": "transition", "status": "pending", "visit_number": current + 1}
         value["approvals"] = [first, second, approved, other]
-        self.assertIs(build_status(value, None)["pending_approval"], other)
+        self.assertIs(build_status(value, self.pipeline)["pending_approval"], other)
         self.assertIs(pending_approval(value, current), second)
         self.assertIs(approved_record(value, current), approved)
-        self.assertEqual(build_status(value, None)["next_command"][1], "approve")
+        self.assertEqual(build_status(value, self.pipeline)["next_command"][3], "approve")
         value["approvals"] = [approved, other]
         self.assertIsNone(pending_approval(value, current))
-        self.assertEqual(build_status(value, None)["next_command"], ["specromancy", "run", value["run_id"]])
+        self.assertEqual(
+            build_status(value, self.pipeline)["next_command"],
+            ["specromancy", "--root", str(self.pipeline.repository_root), "run", value["run_id"]],
+        )
         value["approvals"] = [
             dict(approved, kind="action"),
             dict(approved, visit_number=current + 1),
         ]
-        self.assertIsNone(build_status(value, None)["next_command"])
+        self.assertIsNone(build_status(value, self.pipeline)["next_command"])
 
 
 if __name__ == "__main__":
