@@ -658,6 +658,8 @@ revision or event log.
 A matching continuation of a completed transition leaves the successor untouched.
 If a loop limit blocked the approved transition, retrying its exact request
 number returns the saved block (exit 9) without adding a revision or event.
+Replay does not read the blocked visit's unsealed output, which may have
+changed or been removed.
 
 A declared stop is also legal while a transition grant awaits advancement.
 It checks the observed revision and visit state under lock, preserves the

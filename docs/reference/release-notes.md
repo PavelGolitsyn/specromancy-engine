@@ -60,7 +60,8 @@
   `stop_conditions` or declare another outcome.
 - If a loop limit blocks an approved transition, retrying
   `approve RUN_ID PHASE --request N` with the same request number now returns
-  the saved block (exit code 9) without adding a revision or event.
+  the saved block (exit code 9) even if the blocked visit's unsealed output
+  has changed or been deleted. The retry adds no revision or event.
 - If the approved output or pipeline hash changes during revalidation, the
   engine now reports `stale-approval` (exit code 7) even when a command fails.
   It records the failure evidence and invalidates the grant in one revision.

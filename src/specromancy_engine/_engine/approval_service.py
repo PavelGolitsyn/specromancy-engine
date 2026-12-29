@@ -245,7 +245,12 @@ class ApprovalService:
             raise conflict(approval)
         if approval["status"] == "stale":
             raise conflict(approval)
-        self.require_integrity(manifest, bound_visit, approval)
+        if bound_visit["status"] == "blocked":
+            # The output was never sealed. grant_decision checks the saved block under lock.
+            if self.pipeline.config_hash != approval["pipeline_sha256"]:
+                raise conflict(approval)
+        else:
+            self.require_integrity(manifest, bound_visit, approval)
 
         decided_at = self._timestamp()
         if is_action:
