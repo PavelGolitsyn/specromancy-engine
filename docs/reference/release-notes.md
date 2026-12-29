@@ -43,16 +43,16 @@
   `block --details`, can now be read and resumed without a false corruption error.
 - When `events.jsonl` lacks a final newline, the next mutation or recovery
   now writes its event on a separate line.
-- `validate` now seals only the output bytes that passed the artifact check.
-  If the output changes, disappears, or becomes unreadable before sealing,
-  `validate` reports `output-changed-during-validation` (exit code 6) and
-  leaves the visit active for retry.
+- If the output changes, disappears, or becomes unreadable after the artifact
+  check, `validate` and new transition requests via `request-approval` now
+  report `output-changed-during-validation` (exit code 6). The engine records
+  the failed attempt and leaves the visit active without sealing the output
+  or creating an approval request.
 - If a validation command changes the request or a completed visit's output,
   the engine now reports `artifact-hash-mismatch` (exit code 12) before
   advancing the run or recording a transition approval request.
 - Validation commands that change the active pipeline or a prepared skill or
   template now prevent advancement and new transition approval requests.
-  Changing the pipeline hash during revalidation invalidates the grant.
 - If a pipeline uses `blocked` as a nonterminal outcome, `init` now reports
   `nonterminal-blocked-outcome` (exit code 3) before creating a run.
 - If a phase declares only `blocked` and has no stop reason, `init` now reports
@@ -61,8 +61,12 @@
 - If a loop limit blocks an approved transition, retrying
   `approve RUN_ID PHASE --request N` with the same request number now returns
   the saved block (exit code 9) without adding a revision or event.
-- After a transition grant, `status` and `resume` return status (0) and point
-  to `run RUN_ID` if advancement was interrupted or revalidation failed.
+- If the approved output or pipeline hash changes during revalidation, the
+  engine now reports `stale-approval` (exit code 7) even when a command fails.
+  It records the failure evidence and invalidates the grant in one revision.
+  Restoring the original bytes still requires fresh approval.
+- If advancement was interrupted or revalidation failed with the grant intact,
+  `status` and `resume` return status (0) and point to `run RUN_ID` for retry.
   A declared stop can end the run while the grant awaits advancement.
 - A stale transition approval returns the same visit to active for repair.
   `run`, `resume` and `phase` return an action packet (8) with a replacement
@@ -121,8 +125,9 @@ and keep its `target`. For a terminal `blocked` transition, include `blocked`
 in `terminal_outcomes` and omit the `target`.
 
 If a validation command generates or formats the output, move that work into
-the phase procedure before running `specromancy validate`. Validation commands
-should leave the request and all visit outputs unchanged.
+the phase procedure before running `specromancy validate` or requesting
+transition approval. Validation commands should leave the request and all
+visit outputs unchanged.
 
 If Unicode separators made a run unreadable, upgrade the engine and retry
 `specromancy status RUN_ID` with the original event log.

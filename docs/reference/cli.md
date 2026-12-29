@@ -128,7 +128,12 @@ Choose values for the current output. The new request receives its own number
 and requires approval. If there is only one possible request, the CLI supplies
 the complete command.
 
-If approval succeeded but revalidation failed, `resume` returns status (0)
+If a validation command changes the output during a new transition request,
+the request fails with `output-changed-during-validation` (6). Finish editing
+the output and retry the request. During revalidation, a changed approved
+output or pipeline hash causes `stale-approval` (7) even if the command fails.
+
+If revalidation fails with the grant intact, `resume` returns status (0)
 with `run RUN_ID` as the retry command. Fix the cause and retry to use the
 existing grant. If a declared stop condition applies, `block` can end an
 active visit or a granted transition awaiting advancement. A pending

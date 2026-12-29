@@ -107,11 +107,12 @@ through `actions` and `status` without loading a run or changing its state.
 
 Approval grants deliberately load persisted state before binding checks, allowing
 artifact/pipeline drift to become a durable invalidation before provenance
-rejection. The grant commits before revalidation and the separate transition;
-failed revalidation retains the grant, and unexpected interruptions do not add a
-failed-attempt event. An identical pending request still validates before its
-response. A request after a saved grant retains its existing two validation passes
-(request selection, then continuation); approve/run continuation performs one.
+rejection. The grant commits before revalidation and the separate transition.
+The store checks the approved output and pipeline on both success and failure.
+If a binding changed during failed revalidation, one commit invalidates the grant
+and saves the failure evidence. Otherwise the grant remains available for retry.
+Unexpected interruptions do not add a failed-attempt event. An identical pending
+request reuses the saved evidence. Continuing a grant revalidates once.
 
 `cli_commands` supplies explicit descriptions shared by parser construction and
 adapter metadata. `pipeline_selection` implements registered initialization and
